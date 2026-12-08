@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.1.0',
+    version: '2.2.0',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -124,6 +124,10 @@ Ext.define('Store.passenger_transit.Module', {
                     text: l('План/факт'), iconCls: 'fa fa-chart-column', toggleGroup: 'pt-section',
                     handler: function () { me.showPanel('plan'); }
                 },
+                {
+                    text: l('AI Учёт'), iconCls: 'fa fa-robot', toggleGroup: 'pt-section',
+                    handler: function () { me.showPanel('ble'); }
+                },
                 '->',
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + (me.version || '') }
             ]
@@ -133,7 +137,7 @@ Ext.define('Store.passenger_transit.Module', {
     showPanel: function (name) {
         var me = this;
         me.state.panel = name;
-        var cards = { routes: me.routesPanel, editor: me.editorPanel, stops: me.stopsPanel, plan: me.planPanel };
+        var cards = { routes: me.routesPanel, editor: me.editorPanel, stops: me.stopsPanel, plan: me.planPanel, ble: me.blePanel };
         var card = cards[name];
         if (card && me.leftContent.getLayout().setActiveItem) {
             me.leftContent.getLayout().setActiveItem(card);
@@ -141,6 +145,7 @@ Ext.define('Store.passenger_transit.Module', {
         if (name === 'routes') { me.refreshRoutesGrid(); me.clearEditLayers(); }
         if (name === 'stops') { me.refreshStopsGrid(); me.drawCatalogStops(); }
         if (name === 'plan') { me.refreshPlanPanel(); }
+        if (name === 'ble' && me.blePanel) { me.blePanel.refresh(); }
     },
 
     buildPanels: function () {
@@ -149,8 +154,9 @@ Ext.define('Store.passenger_transit.Module', {
         me.editorPanel = Ext.create('Store.passenger_transit.view.RouteEditorPanel', { module: me });
         me.stopsPanel = Ext.create('Store.passenger_transit.view.StopsPanel', { module: me });
         me.planPanel = Ext.create('Store.passenger_transit.view.PlanPanel', { module: me });
+        me.blePanel = Ext.create('Store.passenger_transit.view.BlePanel', { module: me });
 
-        me.leftContent.add([me.routesPanel, me.editorPanel, me.stopsPanel, me.planPanel]);
+        me.leftContent.add([me.routesPanel, me.editorPanel, me.stopsPanel, me.planPanel, me.blePanel]);
         me.showPanel('routes');
     },
 
@@ -189,7 +195,9 @@ Ext.define('Store.passenger_transit.Module', {
         db.stops = Ext.isArray(db.stops) ? db.stops : [];
         db.routes = Ext.isArray(db.routes) ? db.routes : [];
         db.facts = db.facts && typeof db.facts === 'object' ? db.facts : {};
+        db.bleRoutes = Ext.isArray(db.bleRoutes) ? db.bleRoutes : [];
         db.seq = db.seq || { stop: 0, route: 0, mode: 0 };
+        if (db.seq.ble === undefined) db.seq.ble = 0;
         me.db = db;
         me.saveDb();
     },
@@ -1285,7 +1293,207 @@ Ext.define('Store.passenger_transit.Module', {
             var route = me.getRoute(me.state.selectedRouteId || me.state.editingRouteId);
             me.chartPanel.renderPlan(route);
         }
-    }
+    },
+
+    // =====================================================================
+    // AI УЧЁТ: BLE-МЕТКИ НА КОНЕЧНЫХ
+    // =====================================================================
+
+    getBleRoutes: function () {
+        if (!Ext.isArray(this.db.bleRoutes)) this.db.bleRoutes = [];
+        return this.db.bleRoutes;
+    },
+
+    addBleRoute: function (data) {
+        var me = this;
+        var item = {
+            id: me.nextId('ble'),
+            number: String(data.number || '').trim(),
+            name: String(data.name || '').trim(),
+            t1: { name: String(data.t1name || '').trim(), tag: String(data.t1tag || '').trim() },
+            t2: { name: String(data.t2name || '').trim(), tag: String(data.t2tag || '').trim() }
+        };
+        me.getBleRoutes().push(item);
+        me.saveDb();
+        return item;
+    },
+
+    updateBleRoute: function (id, data) {
+        var me = this;
+        var found = null;
+        Ext.each(me.getBleRoutes(), function (r) { if (String(r.id) === String(id)) { found = r; return false; } });
+        if (!found) return null;
+        found.number = String(data.number || found.number);
+        found.name = String(data.name || '');
+        found.t1 = { name: String(data.t1name || ''), tag: String(data.t1tag || '').trim() };
+        found.t2 = { name: String(data.t2name || ''), tag: String(data.t2tag || '').trim() };
+        me.saveDb();
+        return found;
+    },
+
+    deleteBleRoute: function (id) {
+        var me = this;
+        me.db.bleRoutes = me.getBleRoutes().filter(function (r) { return String(r.id) !== String(id); });
+        me.saveDb();
+    },
+
+    getBleRoute: function (id) {
+        var found = null;
+        Ext.each(this.getBleRoutes(), function (r) { if (String(r.id) === String(id)) { found = r; return false; } });
+        return found;
+    },
+
+    // ---- загрузка сырых точек и подсчёт рейсов ----
+
+    fetchVehiclePoints: function (agentId, start, end, callback) {
+        var sources = [
+            { url: '/api/api.php', params: { cmd: 'rawpoints', ts: start, te: end, agentid: agentId, node: 1 } },
+            { url: '/backend/api.php', params: { cmd: 'rawpoints', ts: start, te: end, agentid: agentId, node: 1 } }
+        ];
+        var idx = 0;
+        function tryNext() {
+            if (idx >= sources.length) { callback(null); return; }
+            var src = sources[idx++];
+            Ext.Ajax.request({
+                url: src.url,
+                params: src.params,
+                timeout: 90000,
+                success: function (resp) {
+                    var data = null;
+                    try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
+                    if (data && Ext.isArray(data.data)) callback(data.data);
+                    else if (data && Ext.isArray(data.list)) callback(data.list);
+                    else tryNext();
+                },
+                failure: function () { tryNext(); }
+            });
+        }
+        tryNext();
+    },
+
+    // последовательность посещений меток: соседние дубли в пределах 5 минут схлопываются
+    extractBleVisits: function (points) {
+        var visits = [];
+        var lastTag = null;
+        var lastTs = 0;
+        Ext.each(points || [], function (p) {
+            var ts = parseInt(p.unixtimestamp, 10) || 0;
+            var td = p.triggerdata || '';
+            var m = td.match(/(?:^|;)IButton=([0-9A-Fa-f]+)/);
+            if (!m) return;
+            var tag = m[1];
+            if (!tag || tag === '0') return;
+            if (lastTag === tag && ts - lastTs <= 300) { lastTs = ts; return; }
+            visits.push({ tag: tag, ts: ts });
+            lastTag = tag;
+            lastTs = ts;
+        });
+        return visits;
+    },
+
+    // рейсы между двумя конечными метками
+    countBleTrips: function (visits, t1, t2) {
+        var a = String(t1 || '').trim();
+        var b = String(t2 || '').trim();
+        if (!a || !b) return { trips: 0, a2b: 0, b2a: 0, first: 0, last: 0, legs: [] };
+        var events = [];
+        Ext.each(visits, function (v) {
+            var side = (v.tag === a) ? 'A' : (v.tag === b ? 'B' : null);
+            if (!side) return;
+            if (!events.length || events[events.length - 1].side !== side) {
+                events.push({ side: side, ts: v.ts });
+            }
+        });
+        var a2b = 0, b2a = 0, legs = [];
+        for (var i = 1; i < events.length; i++) {
+            var from = events[i - 1], to = events[i];
+            if (from.side === 'A') a2b++; else b2a++;
+            legs.push({ from: from.side, to: to.side, dep: from.ts, arr: to.ts });
+        }
+        return {
+            trips: legs.length,
+            a2b: a2b,
+            b2a: b2a,
+            first: legs.length ? legs[0].dep : 0,
+            last: legs.length ? legs[legs.length - 1].arr : 0,
+            legs: legs
+        };
+    },
+
+    // Полный расчёт отчёта по BLE-маршрутам за дату
+    computeBleReport: function (dateIso, progress, done) {
+        var me = this;
+        var routes = me.getBleRoutes();
+        var vehicles = me.state.pilotVehicles || [];
+        if (!routes.length) { done({ error: 'no-routes' }); return; }
+        if (!vehicles.length) { done({ error: 'no-vehicles' }); return; }
+
+        var start = me.isoToTs(dateIso, true);
+        var end = me.isoToTs(dateIso, false);
+        var index = 0;
+        var report = { date: dateIso, routes: [], processed: 0, total: vehicles.length };
+
+        Ext.each(routes, function (r) {
+            report.routes.push({
+                id: r.id, number: r.number, name: r.name,
+                t1: r.t1, t2: r.t2, buses: [], totalTrips: 0, busCount: 0
+            });
+        });
+
+        function step() {
+            if (index >= vehicles.length) {
+                Ext.each(report.routes, function (r) {
+                    r.buses.sort(function (a, b) { return b.trips - a.trips; });
+                    r.busCount = r.buses.length;
+                    r.totalTrips = 0;
+                    Ext.each(r.buses, function (b) { r.totalTrips += b.trips; });
+                });
+                done(report);
+                return;
+            }
+            var veh = vehicles[index++];
+            if (progress) progress(index, vehicles.length, veh);
+            me.fetchVehiclePoints(veh.id, start, end, function (points) {
+                report.processed++;
+                if (points && points.length) {
+                    var visits = me.extractBleVisits(points);
+                    var best = null, bestTrips = 0;
+                    Ext.each(report.routes, function (r) {
+                        var res = me.countBleTrips(visits, r.t1.tag, r.t2.tag);
+                        if (res.trips > bestTrips) { bestTrips = res.trips; best = { route: r, res: res }; }
+                    });
+                    if (best && bestTrips > 0) {
+                        best.route.buses.push({
+                            id: veh.id,
+                            number: veh.number,
+                            trips: best.res.trips,
+                            a2b: best.res.a2b,
+                            b2a: best.res.b2a,
+                            first: best.res.first,
+                            last: best.res.last
+                        });
+                    }
+                }
+                setTimeout(step, 30);
+            });
+        }
+        step();
+    },
+
+    isoToTs: function (iso, startOfDay) {
+        var parts = String(iso).split('-');
+        var d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10),
+            startOfDay ? 0 : 23, startOfDay ? 0 : 59, startOfDay ? 0 : 59);
+        return Math.floor(d.getTime() / 1000);
+    },
+
+    formatTime: function (ts) {
+        if (!ts) return '—';
+        var d = new Date(ts * 1000);
+        var hh = ('0' + d.getHours()).slice(-2);
+        var mm = ('0' + d.getMinutes()).slice(-2);
+        return hh + ':' + mm;
+    },
 });
 
 // ============================================================================
@@ -2495,5 +2703,281 @@ Ext.define('Store.passenger_transit.view.ChartPanel', {
                 { name: l('Факт'), data: fact, color: '#2563eb' }
             ]
         });
+    }
+});
+
+// ============================================================================
+// VIEW: AI Учёт — BLE-метки на конечных
+// ============================================================================
+Ext.define('Store.passenger_transit.view.BlePanel', {
+    extend: 'Ext.panel.Panel',
+    layout: 'fit',
+    cls: 'pt-ble-panel',
+
+    initComponent: function () {
+        var me = this;
+        me.module = me.module || me.initialConfig.module;
+
+        // --- вкладка «Маршруты BLE» ---
+        me.routesStore = Ext.create('Ext.data.Store', {
+            fields: ['id', 'number', 'name', 't1name', 't1tag', 't2name', 't2tag'],
+            data: []
+        });
+
+        me.routesGrid = Ext.create('Ext.grid.Panel', {
+            store: me.routesStore,
+            border: false,
+            cls: 'pt-ble-routes-grid',
+            columns: [
+                { text: l('№'), dataIndex: 'number', width: 60 },
+                {
+                    text: l('Конечная 1'), dataIndex: 't1name', flex: 1,
+                    renderer: function (v, m, r) {
+                        return Ext.String.htmlEncode(v || '') +
+                            (r.get('t1tag') ? ' <span class="pt-ble-tag">' + Ext.String.htmlEncode(r.get('t1tag')) + '</span>' : '');
+                    }
+                },
+                {
+                    text: l('Конечная 2'), dataIndex: 't2name', flex: 1,
+                    renderer: function (v, m, r) {
+                        return Ext.String.htmlEncode(v || '') +
+                            (r.get('t2tag') ? ' <span class="pt-ble-tag">' + Ext.String.htmlEncode(r.get('t2tag')) + '</span>' : '');
+                    }
+                }
+            ],
+            listeners: {
+                itemdblclick: function (grid, rec) { me.openRouteForm(rec); }
+            }
+        });
+
+        me.routesTab = Ext.create('Ext.panel.Panel', {
+            layout: 'fit', border: false, title: l('Маршруты'),
+            tbar: [
+                { text: l('Добавить маршрут'), iconCls: 'fa fa-plus', cls: 'pt-btn-primary', handler: function () { me.openRouteForm(null); } },
+                { text: l('Изменить'), iconCls: 'fa fa-pen', handler: function () { var s = me.routesGrid.getSelectionModel().getSelection(); if (s.length) me.openRouteForm(s[0]); } },
+                '->',
+                {
+                    text: l('Удалить'), iconCls: 'fa fa-trash',
+                    handler: function () {
+                        var s = me.routesGrid.getSelectionModel().getSelection();
+                        if (!s.length) return;
+                        Ext.Msg.confirm(l('Удаление'), l('Удалить маршрут из справочника BLE?'), function (btn) {
+                            if (btn === 'yes') { me.module.deleteBleRoute(s[0].get('id')); me.refreshRoutes(); }
+                        });
+                    }
+                }
+            ],
+            items: [me.routesGrid]
+        });
+
+        // --- вкладка «Отчёт» ---
+        me.dateField = Ext.create('Ext.form.field.Date', {
+            fieldLabel: l('Дата'), labelWidth: 50, format: 'Y-m-d', flex: 1,
+            value: new Date(new Date().getTime() - 86400000)
+        });
+
+        me.progressText = Ext.create('Ext.toolbar.TextItem', { text: '' });
+
+        me.summaryStore = Ext.create('Ext.data.Store', {
+            fields: ['id', 'route', 'terminals', 'buses', 'trips'], data: []
+        });
+
+        me.summaryGrid = Ext.create('Ext.grid.Panel', {
+            store: me.summaryStore,
+            border: false,
+            cls: 'pt-ble-summary-grid',
+            columns: [
+                {
+                    text: l('Маршрут'), dataIndex: 'route', width: 110,
+                    renderer: function (v) {
+                        return '<a href="#" class="pt-ble-link" onclick="return false;">' + Ext.String.htmlEncode(v) + '</a>';
+                    }
+                },
+                { text: l('Конечные'), dataIndex: 'terminals', flex: 1 },
+                { text: l('Бортов'), dataIndex: 'buses', width: 70, align: 'center' },
+                { text: l('Рейсов'), dataIndex: 'trips', width: 70, align: 'center' }
+            ],
+            listeners: {
+                cellclick: function (grid, td, cellIndex, rec, tr, rowIndex, e) {
+                    if (cellIndex === 0) me.openDetails(rec.get('id'));
+                },
+                itemdblclick: function (grid, rec) { me.openDetails(rec.get('id')); }
+            }
+        });
+
+        me.reportTab = Ext.create('Ext.panel.Panel', {
+            layout: 'fit', border: false, title: l('Отчёт'),
+            tbar: [
+                me.dateField,
+                {
+                    text: l('Рассчитать'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary',
+                    handler: function () { me.compute(); }
+                },
+                '->',
+                me.progressText
+            ],
+            items: [me.summaryGrid]
+        });
+
+        me.tabs = Ext.create('Ext.tab.Panel', {
+            border: false,
+            items: [me.routesTab, me.reportTab]
+        });
+
+        me.items = [me.tabs];
+        me.callParent(arguments);
+    },
+
+    refresh: function () {
+        this.refreshRoutes();
+    },
+
+    refreshRoutes: function () {
+        var me = this;
+        var rows = [];
+        Ext.each(me.module.getBleRoutes(), function (r) {
+            rows.push({
+                id: r.id, number: r.number, name: r.name,
+                t1name: r.t1 ? r.t1.name : '', t1tag: r.t1 ? r.t1.tag : '',
+                t2name: r.t2 ? r.t2.name : '', t2tag: r.t2 ? r.t2.tag : ''
+            });
+        });
+        me.routesStore.loadData(rows);
+    },
+
+    openRouteForm: function (rec) {
+        var me = this;
+        var isEdit = !!rec;
+
+        var win = Ext.create('Ext.window.Window', {
+            title: isEdit ? l('Маршрут BLE') : l('Новый маршрут BLE'),
+            width: 480, modal: true, layout: 'fit', cls: 'pt-ble-window',
+            items: [{
+                xtype: 'form', bodyPadding: 12,
+                defaults: { anchor: '100%', labelWidth: 160 },
+                items: [
+                    { xtype: 'textfield', fieldLabel: l('Номер маршрута'), name: 'number', allowBlank: false, value: isEdit ? rec.get('number') : '' },
+                    { xtype: 'textfield', fieldLabel: l('Название'), name: 'name', value: isEdit ? rec.get('name') : '' },
+                    {
+                        xtype: 'fieldset', title: l('Конечная 1'), margin: '8 0 0 0',
+                        defaults: { anchor: '100%', labelWidth: 120 },
+                        items: [
+                            { xtype: 'textfield', fieldLabel: l('Название'), name: 't1name', value: isEdit ? rec.get('t1name') : '' },
+                            { xtype: 'textfield', fieldLabel: l('UID метки'), name: 't1tag', value: isEdit ? rec.get('t1tag') : '' }
+                        ]
+                    },
+                    {
+                        xtype: 'fieldset', title: l('Конечная 2'), margin: '8 0 0 0',
+                        defaults: { anchor: '100%', labelWidth: 120 },
+                        items: [
+                            { xtype: 'textfield', fieldLabel: l('Название'), name: 't2name', value: isEdit ? rec.get('t2name') : '' },
+                            { xtype: 'textfield', fieldLabel: l('UID метки'), name: 't2tag', value: isEdit ? rec.get('t2tag') : '' }
+                        ]
+                    }
+                ]
+            }],
+            buttons: [
+                {
+                    text: l('Сохранить'), cls: 'pt-btn-primary',
+                    handler: function () {
+                        var v = win.down('form').getValues();
+                        if (!v.number) { Ext.Msg.alert(l('Ошибка'), l('Укажите номер маршрута')); return; }
+                        if (!v.t1tag || !v.t2tag) { Ext.Msg.alert(l('Ошибка'), l('Укажите UID меток обеих конечных')); return; }
+                        if (isEdit) me.module.updateBleRoute(rec.get('id'), v);
+                        else me.module.addBleRoute(v);
+                        win.close();
+                        me.refreshRoutes();
+                    }
+                },
+                { text: l('Отмена'), handler: function () { win.close(); } }
+            ]
+        });
+        win.show();
+    },
+
+    compute: function () {
+        var me = this;
+        var dateIso = Ext.Date.format(me.dateField.getValue() || new Date(), 'Y-m-d');
+        if (!me.module.getBleRoutes().length) {
+            Ext.Msg.alert(l('Нет данных'), l('Сначала добавьте маршруты BLE'));
+            return;
+        }
+        me.progressText.setText(l('Запрос данных…'));
+        me.summaryStore.loadData([]);
+        me._lastReport = null;
+
+        me.module.computeBleReport(dateIso, function (done, total, veh) {
+            me.progressText.setText(l('Обработано') + ' ' + done + ' / ' + total +
+                (veh ? ' · ' + veh.number : ''));
+        }, function (report) {
+            me._lastReport = report;
+            if (report && report.error === 'no-routes') {
+                me.progressText.setText('');
+                Ext.Msg.alert(l('Нет данных'), l('Справочник BLE пуст'));
+                return;
+            }
+            if (report && report.error === 'no-vehicles') {
+                me.progressText.setText('');
+                Ext.Msg.alert(l('Нет данных'), l('Объекты клиента не загрузились'));
+                return;
+            }
+            me.progressText.setText(l('Готово') + ': ' + report.processed + ' / ' + report.total);
+            me.renderReport(report);
+        });
+    },
+
+    renderReport: function (report) {
+        var me = this;
+        var rows = [];
+        Ext.each(report.routes || [], function (r) {
+            rows.push({
+                id: r.id,
+                route: (r.number ? '№' + r.number : r.name || '—'),
+                terminals: (r.t1 && r.t1.name ? r.t1.name : '—') + ' — ' + (r.t2 && r.t2.name ? r.t2.name : '—'),
+                buses: r.busCount,
+                trips: r.totalTrips
+            });
+        });
+        me.summaryStore.loadData(rows);
+    },
+
+    openDetails: function (routeId) {
+        var me = this;
+        var report = me._lastReport;
+        if (!report) return;
+        var route = null;
+        Ext.each(report.routes || [], function (r) { if (String(r.id) === String(routeId)) { route = r; return false; } });
+        if (!route) return;
+
+        var store = Ext.create('Ext.data.Store', {
+            fields: ['number', 'trips', 'a2b', 'b2a', 'period'],
+            data: (route.buses || []).map(function (b) {
+                return {
+                    number: b.number,
+                    trips: b.trips,
+                    a2b: b.a2b,
+                    b2a: b.b2a,
+                    period: me.module.formatTime(b.first) + '–' + me.module.formatTime(b.last)
+                };
+            })
+        });
+
+        var win = Ext.create('Ext.window.Window', {
+            title: l('Маршрут') + ' ' + (route.number || '') + ' · ' + report.date,
+            width: 620, height: 460, modal: true, layout: 'fit', cls: 'pt-ble-details',
+            items: [{
+                xtype: 'grid', store: store, border: false,
+                emptyText: l('По этому маршруту рейсов не найдено'),
+                columns: [
+                    { text: l('Гос. номер'), dataIndex: 'number', flex: 1 },
+                    { text: l('Рейсов'), dataIndex: 'trips', width: 80, align: 'center' },
+                    { text: l('К1 → К2'), dataIndex: 'a2b', width: 80, align: 'center' },
+                    { text: l('К2 → К1'), dataIndex: 'b2a', width: 80, align: 'center' },
+                    { text: l('Период'), dataIndex: 'period', width: 120 }
+                ]
+            }],
+            buttons: [{ text: l('Закрыть'), handler: function () { win.close(); } }]
+        });
+        win.show();
     }
 });
