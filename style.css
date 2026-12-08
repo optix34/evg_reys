@@ -2124,3 +2124,21 @@
     color: var(--pt-text-light) !important;
     font-size: 11px !important;
 }
+/* ==========================================================================
+   32. ТУЛБАР ВЫБОРА ОСТАНОВОК
+   ========================================================================== */
+.pt-attach-toolbar {
+    background: var(--pt-bg-alt) !important;
+    border-bottom: 1px solid var(--pt-border) !important;
+    padding: 6px 8px !important;
+}
+
+.pt-stops-hint-text {
+    color: var(--pt-text-muted) !important;
+    font-size: 12px !important;
+    padding-right: 4px !important;
+}
+
+.pt-stop-picker .x-grid-cell {
+    font-size: 12px;
+}
