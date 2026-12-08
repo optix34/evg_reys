@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.2.2',
+    version: '2.2.3',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -942,8 +942,7 @@ Ext.define('Store.passenger_transit.Module', {
     // =====================================================================
     vehicleSources: [
         { url: '/ax/tree.php', params: { vehs: 1, state: 1, lat: 1, lon: 1, dir: 1, speed: 1 }, label: 'tree.php' },
-        { url: '/backend/api.php', params: { cmd: 'vehicles', node: 1 }, label: 'admin api' },
-        { url: '/api/api.php', params: { cmd: 'list', node: 1 }, label: 'user api' }
+        { url: '/backend/api.php', params: { cmd: 'vehicles', node: 1 }, label: 'admin api' }
     ],
 
     loadVehiclesFromPilot: function (callback) {
