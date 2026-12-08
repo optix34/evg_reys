@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.2.0',
+    version: '2.2.2',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -1345,30 +1345,107 @@ Ext.define('Store.passenger_transit.Module', {
 
     // ---- загрузка сырых точек и подсчёт рейсов ----
 
-    fetchVehiclePoints: function (agentId, start, end, callback) {
-        var sources = [
-            { url: '/api/api.php', params: { cmd: 'rawpoints', ts: start, te: end, agentid: agentId, node: 1 } },
-            { url: '/backend/api.php', params: { cmd: 'rawpoints', ts: start, te: end, agentid: agentId, node: 1 } }
+    // Источники данных в кабинете PILOT (сессионные, без Basic-авторизации).
+    // /api/api.php намеренно не используется: он требует Basic Auth и браузер
+    // показывает окно ввода логина/пароля.
+    bleSourceCandidates: function (agentId, start, end) {
+        return [
+            { label: 'rep/get_trips', url: '/ax/rep.php', params: { cmd: 'get_trips', agentid: agentId, ts: start, te: end } },
+            { label: 'rep/get_points', url: '/ax/rep.php', params: { cmd: 'get_points', agentid: agentId, ts: start, te: end } },
+            { label: 'rep/get_track', url: '/ax/rep.php', params: { cmd: 'get_track', agentid: agentId, ts: start, te: end } },
+            { label: 'rep/get_history', url: '/ax/rep.php', params: { cmd: 'get_history', agentid: agentId, ts: start, te: end } },
+            { label: 'rep/get_trips(from/to)', url: '/ax/rep.php', params: { cmd: 'get_trips', agentid: agentId, from: start, to: end } }
         ];
+    },
+
+    // Приводим ответ к массиву точек
+    normalizePoints: function (data) {
+        if (Ext.isArray(data)) return data;
+        if (!data || typeof data !== 'object') return null;
+        var keys = ['data', 'points', 'list', 'rows', 'track', 'items', 'result'];
+        for (var i = 0; i < keys.length; i++) {
+            if (Ext.isArray(data[keys[i]])) return data[keys[i]];
+        }
+        return null;
+    },
+
+    hasTriggerData: function (arr) {
+        if (!arr || !arr.length) return false;
+        var first = arr[0] || {};
+        return !!(first.triggerdata || first.triggerData || first.inputs || first.sensors);
+    },
+
+    fetchVehiclePoints: function (agentId, start, end, callback) {
+        var me = this;
+        var list = me.bleSourceCandidates(agentId, start, end);
         var idx = 0;
+
         function tryNext() {
-            if (idx >= sources.length) { callback(null); return; }
-            var src = sources[idx++];
+            if (idx >= list.length) { callback(null); return; }
+            var src = list[idx++];
             Ext.Ajax.request({
                 url: src.url,
                 params: src.params,
-                timeout: 90000,
+                timeout: 45000,
                 success: function (resp) {
                     var data = null;
                     try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
-                    if (data && Ext.isArray(data.data)) callback(data.data);
-                    else if (data && Ext.isArray(data.list)) callback(data.list);
-                    else tryNext();
+                    var arr = me.normalizePoints(data);
+                    if (arr && me.hasTriggerData(arr)) { callback(arr); return; }
+                    tryNext();
                 },
                 failure: function () { tryNext(); }
             });
         }
         tryNext();
+    },
+
+    // Диагностика источников: что реально отвечает кабинет
+    probeBleSources: function (callback) {
+        var me = this;
+        var vehicles = me.state.pilotVehicles || [];
+        var veh = vehicles[0];
+        if (!veh) { callback([{ label: 'объекты', info: 'список ТС пуст — /ax/tree.php ничего не вернул' }]); return; }
+
+        var day = new Date(Date.now() - 86400000);
+        var iso = me.dateToIso(day);
+        var start = me.isoToTs(iso, true);
+        var end = me.isoToTs(iso, false);
+        var list = me.bleSourceCandidates(veh.id, start, end);
+        list.push({ label: 'tree', url: '/ax/tree.php', params: { vehs: 1, lat: 1, lon: 1, state: 1 } });
+
+        var out = [];
+        var i = 0;
+
+        function next() {
+            if (i >= list.length) { callback(out, veh); return; }
+            var src = list[i++];
+            Ext.Ajax.request({
+                url: src.url,
+                params: src.params,
+                timeout: 30000,
+                success: function (resp) {
+                    var text = resp.responseText || '';
+                    var arr = null;
+                    try { arr = me.normalizePoints(Ext.decode(text)); } catch (e) { arr = null; }
+                    out.push({
+                        label: src.label,
+                        info: 'HTTP ' + resp.status + ' · ' + text.length + ' симв. · ' +
+                              (arr ? (arr.length + ' записей, triggerdata: ' + (me.hasTriggerData(arr) ? 'да' : 'нет'))
+                                   : 'массив не найден') +
+                              ' · ' + text.slice(0, 140).replace(/\s+/g, ' ')
+                    });
+                    next();
+                },
+                failure: function (resp) {
+                    var text = '';
+                    try { text = resp && resp.responseText ? String(resp.responseText).slice(0, 140) : ''; } catch (e) { text = ''; }
+                    out.push({ label: src.label, info: 'HTTP ' + (resp && resp.status ? resp.status : '?') + ' · ' + text });
+                    next();
+                }
+            });
+        }
+        next();
     },
 
     // последовательность посещений меток: соседние дубли в пределах 5 минут схлопываются
@@ -2813,6 +2890,10 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                     text: l('Рассчитать'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary',
                     handler: function () { me.compute(); }
                 },
+                {
+                    text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
+                    handler: function () { me.showProbe(); }
+                },
                 '->',
                 me.progressText
             ],
@@ -2830,6 +2911,37 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
 
     refresh: function () {
         this.refreshRoutes();
+    },
+
+    // Показывает, какие источники данных доступны в кабинете
+    showProbe: function () {
+        var me = this;
+        var win = Ext.create('Ext.window.Window', {
+            title: l('Проверка источников данных'),
+            width: 640, height: 380, modal: true, layout: 'fit', cls: 'pt-probe-window',
+            items: [{
+                xtype: 'component', itemId: 'probeBody', cls: 'pt-probe-body', autoScroll: true,
+                html: '<div class="pt-probe-wait">' + l('Проверяю доступные источники…') + '</div>'
+            }],
+            buttons: [{ text: l('Закрыть'), handler: function () { win.close(); } }]
+        });
+        win.show();
+
+        me.module.probeBleSources(function (rows, veh) {
+            var html = '<div class="pt-probe">';
+            if (veh) {
+                html += '<div class="pt-probe-head">' + l('Проверка на объекте') + ': ' +
+                        Ext.String.htmlEncode(veh.number) + '</div>';
+            }
+            html += '<table class="pt-probe-table">';
+            Ext.each(rows, function (r) {
+                html += '<tr><td class="pt-probe-label">' + Ext.String.htmlEncode(r.label) +
+                        '</td><td class="pt-probe-info">' + Ext.String.htmlEncode(r.info) + '</td></tr>';
+            });
+            html += '</table></div>';
+            var body = win.down('#probeBody');
+            if (body) body.update(html);
+        });
     },
 
     refreshRoutes: function () {

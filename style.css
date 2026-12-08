@@ -2243,3 +2243,49 @@
 .pt-ble-window .x-field {
     font-size: 12px;
 }
+
+/* ==========================================================================
+   35. ДИАГНОСТИКА ИСТОЧНИКОВ BLE
+   ========================================================================== */
+.pt-probe-body {
+    background: var(--pt-bg);
+    padding: 10px;
+}
+
+.pt-probe-head {
+    color: var(--pt-text);
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.pt-probe-table {
+    border-collapse: collapse;
+    font-size: 11px;
+    width: 100%;
+}
+
+.pt-probe-table td {
+    border-bottom: 1px solid var(--pt-border);
+    padding: 5px 6px;
+    vertical-align: top;
+}
+
+.pt-probe-label {
+    color: var(--pt-primary);
+    font-weight: 700;
+    white-space: nowrap;
+    width: 150px;
+}
+
+.pt-probe-info {
+    color: var(--pt-text-muted);
+    word-break: break-all;
+}
+
+.pt-probe-wait {
+    color: var(--pt-text-muted);
+    font-size: 13px;
+    padding: 20px;
+    text-align: center;
+}
