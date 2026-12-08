@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.3.3',
+    version: '2.4.0',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -1607,7 +1607,8 @@ Ext.define('Store.passenger_transit.Module', {
                             a2b: best.res.a2b,
                             b2a: best.res.b2a,
                             first: best.res.first,
-                            last: best.res.last
+                            last: best.res.last,
+                            legs: best.res.legs || []
                         });
                     }
                 }
@@ -2981,9 +2982,41 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
             items: [me.summaryGrid]
         });
 
+        me.detailRouteCombo = Ext.create('Ext.form.field.ComboBox', {
+            fieldLabel: l('Маршрут'), labelWidth: 60, flex: 1, editable: false,
+            displayField: 'label', valueField: 'id',
+            store: Ext.create('Ext.data.Store', { fields: ['id', 'label'], data: [] }),
+            listeners: { change: function () { me.renderLegs(); } }
+        });
+
+        me.detailStore = Ext.create('Ext.data.Store', {
+            fields: ['bus', 'from', 'to', 'dep', 'arr', 'minutes'], data: []
+        });
+
+        me.detailGrid = Ext.create('Ext.grid.Panel', {
+            store: me.detailStore, border: false, cls: 'pt-legs-grid',
+            columns: [
+                { text: l('Гос. номер'), dataIndex: 'bus', width: 110 },
+                { text: l('Откуда'), dataIndex: 'from', flex: 1 },
+                { text: l('Куда'), dataIndex: 'to', flex: 1 },
+                { text: l('Отправление'), dataIndex: 'dep', width: 95, align: 'center' },
+                { text: l('Прибытие'), dataIndex: 'arr', width: 90, align: 'center' },
+                { text: l('В пути, мин'), dataIndex: 'minutes', width: 100, align: 'center' }
+            ]
+        });
+
+        me.detailsTab = Ext.create('Ext.panel.Panel', {
+            layout: 'fit', border: false, title: l('Детали'),
+            tbar: [
+                me.detailRouteCombo,
+                { text: l('Обновить'), iconCls: 'fa fa-rotate', handler: function () { me.renderLegs(); } }
+            ],
+            items: [me.detailGrid]
+        });
+
         me.tabs = Ext.create('Ext.tab.Panel', {
             border: false,
-            items: [me.routesTab, me.reportTab]
+            items: [me.routesTab, me.reportTab, me.detailsTab]
         });
 
         me.items = [me.tabs];
@@ -3243,6 +3276,53 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
             });
         });
         me.summaryStore.loadData(rows);
+
+        // список маршрутов для вкладки «Детали»
+        var comboRows = [];
+        Ext.each(report.routes || [], function (r) {
+            comboRows.push({ id: r.id, label: (r.number ? '№' + r.number : r.name || '') + ' · рейсов ' + r.totalTrips });
+        });
+        if (me.detailRouteCombo) {
+            var store = me.detailRouteCombo.getStore();
+            store.loadData(comboRows);
+            if (comboRows.length && !store.findRecord('id', me.detailRouteCombo.getValue())) {
+                me.detailRouteCombo.setValue(comboRows[0].id);
+            } else {
+                me.renderLegs();
+            }
+        }
+    },
+
+    // Рейсы выбранного маршрута: когда был на конечных и сколько в пути
+    renderLegs: function () {
+        var me = this;
+        var report = me._lastReport;
+        if (!report || !me.detailRouteCombo) return;
+        var routeId = me.detailRouteCombo.getValue();
+        var route = null;
+        Ext.each(report.routes || [], function (r) { if (String(r.id) === String(routeId)) { route = r; return false; } });
+        if (!route) { me.detailStore.loadData([]); return; }
+
+        var t1 = (route.t1 && route.t1.name) || l('Конечная 1');
+        var t2 = (route.t2 && route.t2.name) || l('Конечная 2');
+        var rows = [];
+        Ext.each(route.buses || [], function (b) {
+            Ext.each(b.legs || [], function (leg) {
+                var from = leg.from === 'A' ? t1 : t2;
+                var to = leg.to === 'A' ? t1 : t2;
+                rows.push({
+                    bus: b.number,
+                    from: from,
+                    to: to,
+                    dep: me.module.formatTime(leg.dep),
+                    arr: me.module.formatTime(leg.arr),
+                    minutes: Math.max(0, Math.round((leg.arr - leg.dep) / 60)),
+                    _dep: leg.dep
+                });
+            });
+        });
+        rows.sort(function (a, b) { return a._dep - b._dep; });
+        me.detailStore.loadData(rows);
     },
 
     openDetails: function (routeId) {
