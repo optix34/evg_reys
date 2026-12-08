@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.2.4',
+    version: '2.2.5',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -1421,7 +1421,7 @@ Ext.define('Store.passenger_transit.Module', {
                 vehs: veh.id, weekdays: 1, weekend: 1, parkings: 1
             }
         });
-        list.push({ label: 'tree', url: '/ax/tree.php', params: { vehs: 1, lat: 1, lon: 1, state: 1 } });
+        list.push({ label: 'tree (объекты)', url: '/ax/tree.php', params: { vehs: 1, lat: 1, lon: 1, state: 1 } });
 
         var out = [];
         var i = 0;
@@ -2911,7 +2911,8 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                     handler: function () { me.showProbe(); }
                 },
                 '->',
-                me.progressText
+                me.progressText,
+                { xtype: 'tbtext', cls: 'pt-version', text: 'v' + (me.module.version || '') }
             ],
             items: [me.summaryGrid]
         });
