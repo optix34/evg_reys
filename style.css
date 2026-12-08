@@ -1879,3 +1879,215 @@
 .pt-vehicle-tooltip::before {
     border-top-color: rgba(15, 23, 42, 0.92) !important;
 }
+
+/* ==========================================================================
+   27. ДИСПЕТЧЕР ПЕРЕВОЗОК — СПИСОК МАРШРУТОВ
+   ========================================================================== */
+.pt-left-content {
+    background: var(--pt-bg);
+}
+
+.pt-section-switcher.x-toolbar {
+    background: var(--pt-bg-alt) !important;
+    border-bottom: 1px solid var(--pt-border) !important;
+    padding: 6px 8px !important;
+}
+
+.pt-section-switcher .x-btn {
+    border-radius: var(--pt-radius) !important;
+    font-weight: 600;
+}
+
+.pt-section-switcher .x-btn-pressed {
+    background: var(--pt-primary) !important;
+    border-color: var(--pt-primary) !important;
+}
+
+.pt-section-switcher .x-btn-pressed .x-btn-inner {
+    color: #fff !important;
+}
+
+.pt-routes-grid .x-grid-cell {
+    font-size: 12px;
+}
+
+.pt-status {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.pt-status-active { background: var(--pt-success-light); color: var(--pt-success-hover); }
+.pt-status-project { background: var(--pt-warning-light); color: var(--pt-warning-hover); }
+.pt-status-archive { background: var(--pt-bg-hover); color: var(--pt-text-muted); }
+
+.pt-plan-pct {
+    display: inline-block;
+    min-width: 44px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.pt-plan-good { background: var(--pt-success-light); color: var(--pt-success-hover); }
+.pt-plan-mid { background: var(--pt-warning-light); color: var(--pt-warning-hover); }
+.pt-plan-bad { background: var(--pt-danger-light); color: var(--pt-danger); }
+
+/* ==========================================================================
+   28. РЕДАКТОР МАРШРУТА
+   ========================================================================== */
+.pt-editor-tabbar {
+    background: var(--pt-bg-alt) !important;
+    border-bottom: 1px solid var(--pt-border) !important;
+}
+
+.pt-editor-tabs .x-tab {
+    font-size: 12px;
+    padding: 6px 10px;
+}
+
+.pt-editor-tabs .x-tab-active {
+    border-bottom: 2px solid var(--pt-primary) !important;
+    color: var(--pt-primary) !important;
+    font-weight: 600;
+}
+
+.pt-params-form .x-form-field {
+    font-size: 13px;
+}
+
+.pt-route-stops-grid .x-grid-cell {
+    font-size: 12px;
+}
+
+.pt-available-stops-wrap {
+    border-left: 1px solid var(--pt-border) !important;
+    background: var(--pt-bg-alt);
+}
+
+.pt-trace-hint {
+    background: var(--pt-info-light);
+    border: 1px solid #bae6fd;
+    border-radius: var(--pt-radius);
+    color: #075985;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 12px;
+}
+
+.pt-btn-forward .x-btn-inner { color: var(--pt-primary) !important; font-weight: 600; }
+.pt-btn-backward .x-btn-inner { color: var(--pt-danger) !important; font-weight: 600; }
+
+/* ==========================================================================
+   29. ПЛАН / ФАКТ
+   ========================================================================== */
+.pt-plan-panel, .pt-plan-grid {
+    background: var(--pt-bg);
+}
+
+.pt-plan-head {
+    background: var(--pt-bg-alt);
+    border-bottom: 1px solid var(--pt-border);
+}
+
+.pt-plan-kpi {
+    display: flex;
+    gap: 10px;
+}
+
+.pt-plan-kpi-item {
+    flex: 1;
+    background: var(--pt-bg);
+    border: 1px solid var(--pt-border);
+    border-radius: var(--pt-radius);
+    padding: 8px 10px;
+    text-align: center;
+}
+
+.pt-plan-kpi-item span {
+    display: block;
+    color: var(--pt-text-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.pt-plan-kpi-item b {
+    font-size: 20px;
+    color: var(--pt-text);
+}
+
+.pt-plan-kpi-pct b {
+    color: var(--pt-primary);
+}
+
+.pt-plan-bar {
+    position: relative;
+    height: 18px;
+    background: var(--pt-bg-hover);
+    border-radius: 9px;
+    overflow: hidden;
+}
+
+.pt-plan-bar span {
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    color: var(--pt-text);
+}
+
+.pt-plan-bar-fill {
+    height: 100%;
+    border-radius: 9px;
+}
+
+.pt-plan-bar-fill.pt-plan-good { background: #86efac; }
+.pt-plan-bar-fill.pt-plan-mid { background: #fde68a; }
+.pt-plan-bar-fill.pt-plan-bad { background: #fca5a5; }
+
+.pt-fact-good { color: var(--pt-success-hover); font-weight: 700; }
+.pt-fact-mid { color: var(--pt-warning-hover); font-weight: 700; }
+.pt-fact-bad { color: var(--pt-danger); font-weight: 700; }
+
+.pt-muted { color: var(--pt-text-light); font-size: 12px; }
+
+.pt-chart-host {
+    background: var(--pt-bg);
+}
+
+.pt-chart-empty {
+    align-items: center;
+    color: var(--pt-text-light);
+    display: flex;
+    font-size: 13px;
+    height: 100%;
+    justify-content: center;
+}
+
+/* ==========================================================================
+   30. МНЕМОСХЕМА В ДОК-ПАНЕЛИ
+   ========================================================================== */
+.pt-memo-body {
+    background: var(--pt-bg);
+    overflow: auto;
+}
+
+.pt-memo-stop-control .pt-memo-stop-name {
+    font-weight: 600;
+}
+
+.pt-memo-flag {
+    color: var(--pt-warning);
+    margin-left: 6px;
+}
+
+.pt-btn-primary .x-btn-inner {
+    color: var(--pt-primary) !important;
+    font-weight: 600;
+}
