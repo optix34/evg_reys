@@ -196,9 +196,9 @@ Ext.define('Store.passenger_transit.Module', {
             me.loadRoutes();
             me.loadVehiclesFromPilot();
 
-            // Создаем плавающие панели после инициализации
-            setTimeout(function() {
-                me.createFloatingPanels();
+            // Создаем док-панели (мнемосхема справа, график рейсов снизу) после инициализации
+            setTimeout(function () {
+                me.createDockPanels();
                 if (skeleton.navigation.getActiveTab && skeleton.navigation.getActiveTab() === me.navTab) {
                     me.onTabActivated();
                 }
@@ -235,55 +235,185 @@ Ext.define('Store.passenger_transit.Module', {
     onTabActivated: function() {
         this.state.isTabActive = true;
         this.drawAllCatalogStops();
-        this.showFloatingPanels();
+        this.showDockedPanels();
     },
 
     onTabDeactivated: function() {
         this.state.isTabActive = false;
         this.clearAllCatalogStops();
-        this.hideFloatingPanels();
+        this.hideDockedPanels();
     },
 
-    // ==================== ПЛАВАЮЩИЕ ПАНЕЛИ (МНЕМОСХЕМА И ГРАФИК) ====================
+    // ==================== ДОК-ПАНЕЛИ: МНЕМОСХЕМА СПРАВА, ГРАФИК РЕЙСОВ СНИЗУ ====================
 
-    showFloatingPanels: function() {
+    showDockedPanels: function() {
         var me = this;
-        if (me.memoWindow && !me.memoWindow.isVisible()) me.memoWindow.show();
-        if (me.timelineWindow && !me.timelineWindow.isVisible()) me.timelineWindow.show();
+        if (!me.docksReady) return;
+        if (me.timelineDock) me.timelineDock.show();
+        if (me.memoDock) me.memoDock.show();
+        me.relayoutMap();
     },
 
-    hideFloatingPanels: function() {
+    hideDockedPanels: function() {
         var me = this;
-        if (me.memoWindow && me.memoWindow.isVisible()) me.memoWindow.hide();
-        if (me.timelineWindow && me.timelineWindow.isVisible()) me.timelineWindow.hide();
+        if (!me.docksReady) return;
+        if (me.timelineDock) me.timelineDock.hide();
+        if (me.memoDock) me.memoDock.hide();
+        me.relayoutMap();
     },
 
-    createFloatingPanels: function() {
+    relayoutMap: function() {
         var me = this;
+        var frame = me.getMapFrame();
+        if (frame && frame.updateLayout) {
+            try {
+                frame.updateLayout();
+            } catch (e) {
+                Ext.log('passenger_transit: frame updateLayout failed: ' + e.message);
+            }
+        }
+        // Leaflet пересчитывает размер после изменения layout — даём layout время примениться
+        setTimeout(function() { me.refreshMapSize(); }, 60);
+        setTimeout(function() { me.refreshMapSize(); }, 300);
+    },
+
+    refreshMapSize: function() {
+        var map = this.getPilotMap();
+        if (map && map.checkResize) {
+            try {
+                map.checkResize();
+            } catch (e) {
+                // карта могла быть ещё не готова — не критично
+            }
+        }
+    },
+
+    getPilotMap: function() {
+        try {
+            if (window.getActiveTabMapContainer) {
+                var active = window.getActiveTabMapContainer();
+                if (active) return active;
+            }
+        } catch (e) {
+            // helper может быть недоступен в этой версии PILOT
+        }
+        return window.mapContainer || null;
+    },
+
+    getMapFrame: function() {
+        if (window.skeleton) {
+            return skeleton.mapframe || skeleton.map_frame || null;
+        }
+        return null;
+    },
+
+    getMapHostEl: function() {
+        var map = this.getPilotMap();
+        if (!map) return null;
+        var leaflet = map;
+        if (map.getMap) {
+            try {
+                leaflet = map.getMap();
+            } catch (e) {
+                leaflet = null;
+            }
+        }
+        if (!leaflet && map.map) leaflet = map.map;
+        var el = leaflet && leaflet.getContainer ? leaflet.getContainer() : null;
+        return el ? el.parentElement : null;
+    },
+
+    buildDock: function(cfg) {
+        return Ext.create('Ext.panel.Panel', {
+            title: cfg.title,
+            cls: 'pt-dock ' + cfg.cls,
+            border: false,
+            frame: false,
+            header: { height: 32, titleAlign: 'left' },
+            layout: 'fit',
+            bodyPadding: 0,
+            margin: 0,
+            hidden: true,
+            items: cfg.items
+        });
+    },
+
+    createDockPanels: function() {
+        var me = this;
+        if (me.docksReady || me.docksCreating) return;
+        me.docksCreating = true;
+
+        var frame = me.getMapFrame();
+        if (!frame || !frame.rendered) {
+            // ждём, пока PILOT отрисует map frame
+            me.dockAttempts = (me.dockAttempts || 0) + 1;
+            me.docksCreating = false;
+            if (me.dockAttempts <= 20) {
+                setTimeout(function() { me.createDockPanels(); }, 300);
+            } else {
+                Ext.log('passenger_transit: map frame not found, dock panels are not mounted');
+            }
+            return;
+        }
 
         me.memoPanel = Ext.create('Store.passenger_transit.view.RouteMemoPanel', { module: me });
-        me.memoWindow = Ext.create('Ext.window.Window', {
-            title: l('Мнемосхема'),
-            width: 320, height: 500,
-            x: window.innerWidth - 340, y: 100,
-            collapsible: true, collapseDirection: 'right',
-            closeAction: 'hide', layout: 'fit',
-            cls: 'pt-floating-memo-panel',
-            items: [me.memoPanel],
-            listeners: { beforeclose: function(win) { win.hide(); return false; } }
-        });
-
         me.timelinePanel = Ext.create('Store.passenger_transit.view.TimelinePanel', { module: me });
-        me.timelineWindow = Ext.create('Ext.window.Window', {
-            title: l('График рейсов'),
-            width: 600, height: 250,
-            x: (window.innerWidth - 620) / 2, y: window.innerHeight - 270,
-            collapsible: true, collapseDirection: 'down',
-            closeAction: 'hide', layout: 'fit',
-            cls: 'pt-floating-timeline-panel',
-            items: [me.timelinePanel],
-            listeners: { beforeclose: function(win) { win.hide(); return false; } }
-        });
+
+        me.memoDock = me.buildDock({ title: l('Мнемосхема'), cls: 'pt-dock-memo', items: [me.memoPanel] });
+        me.timelineDock = me.buildDock({ title: l('График рейсов'), cls: 'pt-dock-timeline', items: [me.timelinePanel] });
+
+        me.memoDock.setWidth(360);
+        me.timelineDock.setHeight(240);
+
+        if (Ext.isFunction(frame.addDocked)) {
+            try {
+                // Порядок важен: сначала нижняя панель (на всю ширину карты), затем правая (над ней)
+                frame.addDocked([me.timelineDock, me.memoDock]);
+                me.dockMode = 'frame';
+            } catch (e) {
+                Ext.log('passenger_transit: addDocked failed: ' + e.message);
+                me.dockMode = null;
+            }
+        }
+
+        if (!me.dockMode) {
+            if (me.mountDocksAsOverlay()) {
+                me.dockMode = 'overlay';
+            } else {
+                me.docksCreating = false;
+                Ext.log('passenger_transit: dock panels could not be mounted');
+                return;
+            }
+        }
+
+        me.docksReady = true;
+        me.docksCreating = false;
+        Ext.log('passenger_transit: dock panels mounted (' + me.dockMode + ')');
+
+        if (me.state.isTabActive) me.showDockedPanels();
+    },
+
+    // Резервный вариант: если map frame не Ext-контейнер, кладём панели поверх области карты
+    mountDocksAsOverlay: function() {
+        var me = this;
+        var host = me.getMapHostEl();
+        if (!host) {
+            Ext.log('passenger_transit: map host element not found, overlay docks are not mounted');
+            return false;
+        }
+        var hostEl = Ext.get(host);
+        if (hostEl.getStyle('position') === 'static') {
+            hostEl.setStyle('position', 'relative');
+        }
+        var bottomEl = Ext.DomHelper.append(host, {
+            tag: 'div', cls: 'pt-dock-overlay pt-dock-overlay-bottom', id: 'pt-dock-bottom'
+        }, true);
+        var rightEl = Ext.DomHelper.append(host, {
+            tag: 'div', cls: 'pt-dock-overlay pt-dock-overlay-right', id: 'pt-dock-right'
+        }, true);
+        me.timelineDock.render(bottomEl);
+        me.memoDock.render(rightEl);
+        return true;
     },
 
     // ==================== PILOT API INTEGRATION ====================

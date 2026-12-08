@@ -1121,6 +1121,66 @@
     transform: scale(1.1);
 }
 
+/* --------------------------------------------------------------------------
+   18.1 ДОК-ПАНЕЛИ: МНЕМОСХЕМА СПРАВА, ГРАФИК РЕЙСОВ СНИЗУ
+   -------------------------------------------------------------------------- */
+.pt-dock {
+    background: var(--pt-bg) !important;
+    border-left: 1px solid var(--pt-border) !important;
+    box-shadow: var(--pt-shadow-md);
+}
+
+.pt-dock-timeline {
+    border-left: none !important;
+    border-top: 1px solid var(--pt-border) !important;
+    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08);
+}
+
+.pt-dock .x-panel-header {
+    background: linear-gradient(135deg, var(--pt-primary) 0%, var(--pt-primary-hover) 100%) !important;
+    border-bottom: none !important;
+    padding: 0 12px !important;
+}
+
+.pt-dock .x-panel-header-title-default {
+    color: #fff !important;
+    font-weight: 600 !important;
+    font-size: 13px !important;
+    line-height: 32px !important;
+}
+
+.pt-dock .x-panel-body {
+    background: var(--pt-bg) !important;
+}
+
+/* Резервный режим: панели поверх области карты (если map frame не Ext-контейнер) */
+.pt-dock-overlay {
+    position: absolute;
+    z-index: 600;
+}
+
+.pt-dock-overlay-bottom {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 240px;
+}
+
+.pt-dock-overlay-right {
+    right: 0;
+    top: 0;
+    bottom: 240px;
+    width: 360px;
+}
+
+.pt-dock-overlay > .x-panel {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+}
+
 /* ==========================================================================
    19. МНЕМОСХЕМА
    ========================================================================== */
