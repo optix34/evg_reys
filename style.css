@@ -2289,3 +2289,39 @@
     padding: 20px;
     text-align: center;
 }
+
+/* ==========================================================================
+   36. БРАУЗЕР ОТЧЁТОВ PILOT
+   ========================================================================== */
+.pt-reports-grid .x-grid-cell {
+    font-size: 12px;
+}
+
+.pt-report-result {
+    background: #0f172a;
+    color: #e2e8f0;
+    overflow: auto;
+    padding: 8px 10px;
+}
+
+.pt-report-head {
+    color: #93c5fd;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.pt-report-pre {
+    color: #e2e8f0;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11px;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.pt-report-wait {
+    color: #93c5fd;
+    font-size: 12px;
+    padding: 16px;
+}

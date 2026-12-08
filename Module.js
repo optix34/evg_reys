@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.2.5',
+    version: '2.3.1',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -991,6 +991,11 @@ Ext.define('Store.passenger_transit.Module', {
             if (!obj || typeof obj !== 'object') return;
             var id = obj.id != null ? obj.id : (obj.agentid != null ? obj.agentid : obj.veh_id);
             if (id == null || id === '') return;
+            // папки дерева не являются объектами мониторинга
+            var idStr = String(id);
+            var icon = String(obj.iconCls || '');
+            if (/^f\d+$/i.test(idStr) || icon.toLowerCase().indexOf('folder') >= 0) return;
+            if (obj.typeid === 0 && Ext.isArray(obj.children)) return;
             var key = String(id);
             if (seen[key]) return;
             seen[key] = true;
@@ -1397,6 +1402,47 @@ Ext.define('Store.passenger_transit.Module', {
             });
         }
         tryNext();
+    },
+
+    // Список отчётов PILOT (сессионный эндпоинт кабинета)
+    fetchPilotReports: function (callback) {
+        var me = this;
+        Ext.Ajax.request({
+            url: '/ax/get_reports_list.php',
+            timeout: 30000,
+            success: function (resp) {
+                var data = null;
+                try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
+                callback(Ext.isArray(data) ? data : null);
+            },
+            failure: function () { callback(null); }
+        });
+    },
+
+    // Пробный запуск отчёта: показывает, что отчёт возвращает
+    runPilotReport: function (reportId, dateIso, vehId, callback) {
+        var me = this;
+        var d = String(dateIso).split('-');
+        var ddmm = d[2] + '.' + d[1] + '.' + d[0];
+        var veh = vehId || ((me.state.pilotVehicles[0] || {}).id || '');
+        Ext.Ajax.request({
+            url: '/ax/reports.php',
+            method: 'POST',
+            timeout: 120000,
+            params: {
+                cont_time: 120, type: 1, group: 1,
+                start_date: ddmm, stop_date: ddmm,
+                start_time: '00:00', stop_time: '23:59',
+                veh_id: veh, lang: 'ru', report_type: reportId,
+                explode: 1, drivers_id: ''
+            },
+            success: function (resp) { callback(resp.status, resp.responseText || ''); },
+            failure: function (resp) {
+                var text = '';
+                try { text = resp && resp.responseText ? resp.responseText : ''; } catch (e) { text = ''; }
+                callback(resp && resp.status ? resp.status : '?', text);
+            }
+        });
     },
 
     // Диагностика источников: что реально отвечает кабинет
@@ -2910,6 +2956,10 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                     text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
                     handler: function () { me.showProbe(); }
                 },
+                {
+                    text: l('Отчёты PILOT'), iconCls: 'fa fa-table-list',
+                    handler: function () { me.openReportsBrowser(); }
+                },
                 '->',
                 me.progressText,
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + (me.module.version || '') }
@@ -2928,6 +2978,87 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
 
     refresh: function () {
         this.refreshRoutes();
+    },
+
+    // Браузер отчётов PILOT: поиск и пробный запуск
+    openReportsBrowser: function () {
+        var me = this;
+
+        var store = Ext.create('Ext.data.Store', {
+            fields: ['id', 'name', 'grp'], data: []
+        });
+
+        var grid = Ext.create('Ext.grid.Panel', {
+            store: store, border: false, cls: 'pt-reports-grid',
+            columns: [
+                { text: 'ID', dataIndex: 'id', width: 70 },
+                { text: l('Отчёт'), dataIndex: 'name', flex: 1 },
+                { text: l('Группа'), dataIndex: 'grp', width: 170 }
+            ]
+        });
+
+        var resultBox = Ext.create('Ext.Component', {
+            cls: 'pt-report-result', autoScroll: true,
+            html: '<div class="pt-report-wait">' + l('Выберите отчёт и нажмите «Проверить выбранный»') + '</div>'
+        });
+
+        var win = Ext.create('Ext.window.Window', {
+            title: l('Отчёты PILOT'),
+            width: 780, height: 580, modal: true, layout: 'border', cls: 'pt-reports-window',
+            items: [
+                { region: 'center', layout: 'fit', items: [grid] },
+                { region: 'south', height: 210, split: true, layout: 'fit', items: [resultBox] }
+            ],
+            tbar: [
+                {
+                    xtype: 'textfield', emptyText: l('Поиск: points, data, точно…'), flex: 1,
+                    listeners: {
+                        change: function (f, v) {
+                            store.clearFilter();
+                            if (!v) return;
+                            store.filterBy(function (r) {
+                                var s = (r.get('name') + ' ' + r.get('grp')).toLowerCase();
+                                return s.indexOf(String(v).toLowerCase()) >= 0;
+                            });
+                        }
+                    }
+                },
+                {
+                    text: l('Проверить выбранный'), cls: 'pt-btn-primary', iconCls: 'fa fa-play',
+                    handler: function () {
+                        var sel = grid.getSelectionModel().getSelection();
+                        if (!sel.length) { Ext.Msg.alert(l('Внимание'), l('Выберите отчёт')); return; }
+                        var dateIso = Ext.Date.format(me.dateField.getValue() || new Date(), 'Y-m-d');
+                        var veh = ((me.module.state.pilotVehicles || [])[0] || {}).id || '';
+                        if (!veh) {
+                            resultBox.update('<div class="pt-report-wait">' + l('В аккаунте нет объектов — отчёт нечего строить') + '</div>');
+                            return;
+                        }
+                        resultBox.update('<div class="pt-report-wait">' + l('Запрос отчёта…') + '</div>');
+                        me.module.runPilotReport(sel[0].get('id'), dateIso, veh, function (status, text) {
+                            resultBox.update(
+                                '<div class="pt-report-head">' + l('HTTP') + ' ' + status + ' · ' +
+                                text.length + ' ' + l('символов') + '</div>' +
+                                '<pre class="pt-report-pre">' + Ext.String.htmlEncode(text.slice(0, 4000)) + '</pre>'
+                            );
+                        });
+                    }
+                }
+            ],
+            buttons: [{ text: l('Закрыть'), handler: function () { win.close(); } }]
+        });
+        win.show();
+
+        me.module.fetchPilotReports(function (list) {
+            if (!list) {
+                resultBox.update('<div class="pt-report-wait">' + l('Не удалось получить список отчётов') + '</div>');
+                return;
+            }
+            store.loadData(list.map(function (r) {
+                return { id: r.id, name: r.name, grp: r.grp || r.group || '' };
+            }));
+            win.setTitle(l('Отчёты PILOT') + ' (' + list.length + ')');
+        });
     },
 
     // Показывает, какие источники данных доступны в кабинете
