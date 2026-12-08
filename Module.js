@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.0.4',
+    version: '2.1.0',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -25,6 +25,7 @@ Ext.define('Store.passenger_transit.Module', {
         vehiclesDebug: [],
         drawMode: null,           // 'forward' | 'backward' | 'stop' | null
         drawPoints: [],
+        showRouteStops: false,
         mapLayers: {
             routes: {},
             routeStops: [],
@@ -612,7 +613,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
     },
 
-    drawRouteOnMap: function (routeId) {
+    drawRouteOnMap: function (routeId, withStops) {
         var me = this;
         var map = me.getPilotMap();
         var route = me.getRoute(routeId);
@@ -620,20 +621,30 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.clearRouteLayerOnly();
 
-        // полилинии направлений
+        // сохранённая трасса: сплошные линии, без точек вершин
         Ext.each(['forward', 'backward'], function (dir) {
             var pts = (route.points || {})[dir] || [];
             if (pts.length < 2) return;
-            var latlngs = pts.map(function (p) { return [p.lat, p.lon]; });
-            var line = L.polyline(latlngs, {
+            var line = L.polyline(pts.map(function (p) { return [p.lat, p.lon]; }), {
                 color: dir === 'forward' ? '#2563eb' : '#dc2626',
-                weight: 5, opacity: 0.85,
-                dashArray: dir === 'forward' ? null : '8, 6'
+                weight: 5,
+                opacity: 0.9
             }).addTo(map.map);
+            line.bindTooltip(dir === 'forward' ? l('Прямое направление') : l('Обратное направление'),
+                { sticky: true });
             me.state.mapLayers.routes[dir] = line;
         });
 
-        // остановки маршрута
+        if (withStops === undefined) withStops = !!me.state.showRouteStops;
+        if (withStops) me.drawRouteStops(route);
+
+        me.drawVehicleMarkers();
+    },
+
+    drawRouteStops: function (route) {
+        var me = this;
+        var map = me.getPilotMap();
+        if (!map || !map.map || !route) return;
         var seq = 0;
         Ext.each(route.stops || [], function (rs) {
             var stop = me.getStop(rs.stopId);
@@ -642,12 +653,13 @@ Ext.define('Store.passenger_transit.Module', {
             var color = rs.direction === 'forward' ? '#2563eb' : '#dc2626';
             var circle = L.circle([stop.lat, stop.lon], {
                 radius: stop.radius || 100,
-                color: color, fillColor: color, fillOpacity: 0.12, weight: 2
+                color: color, fillColor: color, fillOpacity: 0.10, weight: 2
             }).addTo(map.map);
             var label = L.marker([stop.lat, stop.lon], {
                 icon: L.divIcon({
                     className: 'pt-route-stop-label',
-                    html: '<div class="pt-route-stop-label-inner' + (rs.control ? ' pt-control' : '') + '" style="background:' + color + '">' + seq + '</div>',
+                    html: '<div class="pt-route-stop-label-inner' + (rs.control ? ' pt-control' : '') +
+                          '" style="background:' + color + '">' + seq + '</div>',
                     iconSize: [24, 24], iconAnchor: [12, 12]
                 })
             }).addTo(map.map);
@@ -655,8 +667,6 @@ Ext.define('Store.passenger_transit.Module', {
             me.state.mapLayers.routeStops.push(circle);
             me.state.mapLayers.routeStops.push(label);
         });
-
-        me.drawVehicleMarkers();
     },
 
     // --- рисование трассы ---
@@ -673,6 +683,15 @@ Ext.define('Store.passenger_transit.Module', {
         me.cancelDraw(true);
         me.state.drawMode = mode;
         me.state.drawPoints = [];
+
+        // скрываем сохранённую линию этого направления, пока рисуем новую
+        if (mode === 'forward' || mode === 'backward') {
+            var savedLine = me.state.mapLayers.routes[mode];
+            if (savedLine) {
+                map.map.removeLayer(savedLine);
+                delete me.state.mapLayers.routes[mode];
+            }
+        }
 
         me._mapClickHandler = function (e) {
             if (mode === 'stop') {
@@ -764,6 +783,7 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         var map = me.getPilotMap();
         if (!map || !map.map) return;
+
         if (me.state.mapLayers.draft) {
             map.map.removeLayer(me.state.mapLayers.draft);
             me.state.mapLayers.draft = null;
@@ -773,17 +793,66 @@ Ext.define('Store.passenger_transit.Module', {
 
         var pts = me.state.drawPoints;
         if (!pts.length) return;
-        Ext.each(pts, function (p) {
-            var m = L.circleMarker([p.lat, p.lon], {
-                radius: 5, color: '#0ea5e9', fillColor: '#38bdf8', fillOpacity: 1, weight: 2
-            }).addTo(map.map);
-            me.state.mapLayers.draftMarkers.push(m);
-        });
+
+        // во время рисования линия пунктирная
         if (pts.length > 1) {
             me.state.mapLayers.draft = L.polyline(pts.map(function (p) { return [p.lat, p.lon]; }), {
                 color: me.state.drawMode === 'backward' ? '#dc2626' : '#0ea5e9',
-                weight: 4, dashArray: '6, 6'
+                weight: 4,
+                dashArray: '6, 6'
             }).addTo(map.map);
+        }
+
+        Ext.each(pts, function (p, idx) {
+            var marker = L.marker([p.lat, p.lon], {
+                draggable: true,
+                icon: L.divIcon({
+                    className: 'pt-draft-point',
+                    html: '<div class="pt-draft-point-dot" style="background:' +
+                          (me.state.drawMode === 'backward' ? '#dc2626' : '#0ea5e9') + '"></div>',
+                    iconSize: [16, 16], iconAnchor: [8, 8]
+                }),
+                zIndexOffset: 1200
+            }).addTo(map.map);
+
+            marker.on('dragend', function () {
+                var ll = marker.getLatLng();
+                me.state.drawPoints[idx] = { lat: ll.lat, lon: ll.lng };
+                me.renderDraft();
+                me.refreshTraceInfo();
+            });
+            marker.on('click', function () {
+                me.removeDraftPoint(idx);
+            });
+            marker.bindTooltip(l('Перетащите, чтобы изменить · клик — удалить'),
+                { direction: 'top', offset: [0, -10] });
+            me.state.mapLayers.draftMarkers.push(marker);
+        });
+    },
+
+    removeDraftPoint: function (idx) {
+        var me = this;
+        if (!me.state.drawMode) return;
+        if (idx < 0 || idx >= me.state.drawPoints.length) return;
+        me.state.drawPoints.splice(idx, 1);
+        me.renderDraft();
+        me.refreshTraceInfo();
+    },
+
+    undoLastPoint: function () {
+        var me = this;
+        if (!me.state.drawMode || !me.state.drawPoints.length) {
+            Ext.toast({ html: l('Нет активного рисования'), align: 't', timeout: 1800 });
+            return;
+        }
+        me.state.drawPoints.pop();
+        me.renderDraft();
+        me.refreshTraceInfo();
+    },
+
+    refreshTraceInfo: function () {
+        if (this.editorPanel && this.editorPanel.updateTraceInfo) {
+            this.editorPanel.updateTraceInfo();
         }
     },
 
@@ -791,6 +860,10 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         var route = me.getRoute(me.state.editingRouteId);
         var mode = me.state.drawMode;
+        if (mode && mode !== 'stop' && me.state.drawPoints.length < 2) {
+            Ext.Msg.alert(l('Внимание'), l('Для сохранения трассы нужно минимум две точки'));
+            return;
+        }
         if (route && (mode === 'forward' || mode === 'backward') && me.state.drawPoints.length >= 2) {
             route.points = route.points || { forward: [], backward: [] };
             route.points[mode] = me.state.drawPoints.slice();
@@ -1028,6 +1101,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.state.editingRouteId = route.id;
         me.state.selectedRouteId = route.id;
         me.state.panel = 'editor';
+        me.state.showRouteStops = false;
         if (me.leftContent.getLayout().setActiveItem) {
             me.leftContent.getLayout().setActiveItem(me.editorPanel);
         }
@@ -1262,6 +1336,7 @@ Ext.define('Store.passenger_transit.view.RoutesPanel', {
                 selectionchange: function (sel, recs) {
                     if (recs.length) {
                         me.module.state.selectedRouteId = recs[0].get('id');
+                        me.module.state.showRouteStops = false;
                         me.module.drawRouteOnMap(recs[0].get('id'));
                         me.module.refreshDocks();
                     }
@@ -1316,13 +1391,23 @@ Ext.define('Store.passenger_transit.view.RouteEditorPanel', {
             cls: 'pt-editor-tabs',
             tabBar: { cls: 'pt-editor-tabbar' },
             items: [
-                { title: l('Параметры'), items: [me.buildParams()] },
-                { title: l('Остановки'), items: [me.buildStopsTab()] },
-                { title: l('Трасса'), items: [me.buildTraceTab()] },
-                { title: l('Режимы'), items: [me.buildModesTab()] },
-                { title: l('ТС'), items: [me.buildVehiclesTab()] },
-                { title: l('Исполнение'), items: [me.buildExecutionTab()] }
+                { title: l('Параметры'), itemId: 'tab-params', items: [me.buildParams()] },
+                { title: l('Остановки'), itemId: 'tab-stops', items: [me.buildStopsTab()] },
+                { title: l('Трасса'), itemId: 'tab-trace', items: [me.buildTraceTab()] },
+                { title: l('Режимы'), itemId: 'tab-modes', items: [me.buildModesTab()] },
+                { title: l('ТС'), itemId: 'tab-vehicles', items: [me.buildVehiclesTab()] },
+                { title: l('Исполнение'), itemId: 'tab-execution', items: [me.buildExecutionTab()] }
             ]
+        });
+
+        me.tabs.on('tabchange', function (tabPanel, tab) {
+            var module = me.module;
+            if (!module || !module.state.editingRouteId) return;
+            if (module.state.drawMode) module.cancelDraw(true);
+            // остановки показываем только на вкладке «Остановки», иначе — только трасса
+            module.state.showRouteStops = (tab.itemId === 'tab-stops');
+            module.drawRouteOnMap(module.state.editingRouteId);
+            me.updateTraceInfo();
         });
 
         me.tbar = [{
@@ -1556,46 +1641,94 @@ Ext.define('Store.passenger_transit.view.RouteEditorPanel', {
     // --- Трасса ---
     buildTraceTab: function () {
         var me = this;
-        me.traceInfo = Ext.create('Ext.form.field.Display', {
-            fieldLabel: l('Трасса'), value: ''
+
+        me.traceInfo = Ext.create('Ext.Component', { cls: 'pt-trace-info', html: '' });
+
+        me.traceHint = Ext.create('Ext.Component', {
+            cls: 'pt-trace-hint',
+            html: '<div class="pt-trace-hint-inner">' +
+                  l('Клик по карте добавляет точку. Точку можно перетащить мышью или удалить кликом. ' +
+                    'Двойной клик — завершить и сохранить. Сохранённая трасса рисуется сплошной линией.') +
+                  '</div>'
         });
+
         return Ext.create('Ext.panel.Panel', {
-            border: false, bodyPadding: 12, cls: 'pt-trace-tab',
-            items: [
-                me.traceInfo,
+            border: false,
+            bodyPadding: 12,
+            cls: 'pt-trace-tab',
+            items: [me.traceInfo, me.traceHint],
+            dockedItems: [
                 {
-                    xtype: 'panel', border: false, margin: '12 0 0 0', html:
-                        '<div class="pt-trace-hint">' +
-                        'Нажмите «Прямое» или «Обратное», затем кликайте по карте — точки трассы соединятся линией. ' +
-                        'Двойной клик завершает рисование. Длина считается автоматически.' +
-                        '</div>'
-                }
-            ],
-            tbar: [
-                {
-                    text: l('Прямое направление'), iconCls: 'fa fa-arrow-right', cls: 'pt-btn-forward',
-                    handler: function () { me.module.startDraw('forward'); }
-                },
-                {
-                    text: l('Обратное направление'), iconCls: 'fa fa-arrow-left', cls: 'pt-btn-backward',
-                    handler: function () { me.module.startDraw('backward'); }
-                },
-                '->',
-                {
-                    text: l('Очистить'), iconCls: 'fa fa-eraser',
-                    handler: function () {
-                        var route = me.module.getRoute(me.module.state.editingRouteId);
-                        if (!route) return;
-                        route.points = { forward: [], backward: [] };
-                        route.lengthForward = 0;
-                        route.lengthBackward = 0;
-                        me.module.saveDb();
-                        me.module.drawRouteOnMap(route.id);
-                        me.refreshAll();
-                    }
+                    xtype: 'toolbar', dock: 'top', cls: 'pt-trace-toolbar',
+                    items: [
+                        {
+                            text: l('Прямое'), iconCls: 'fa fa-arrow-right', cls: 'pt-btn-forward',
+                            handler: function () { me.module.startDraw('forward'); me.updateTraceInfo(); }
+                        },
+                        {
+                            text: l('Обратное'), iconCls: 'fa fa-arrow-left', cls: 'pt-btn-backward',
+                            handler: function () { me.module.startDraw('backward'); me.updateTraceInfo(); }
+                        },
+                        '-',
+                        {
+                            text: l('Удалить точку'), iconCls: 'fa fa-undo',
+                            handler: function () { me.module.undoLastPoint(); }
+                        },
+                        {
+                            text: l('Завершить'), iconCls: 'fa fa-check', cls: 'pt-btn-primary',
+                            handler: function () { me.module.finishDraw(); }
+                        },
+                        '->',
+                        {
+                            text: l('Очистить всё'), iconCls: 'fa fa-eraser',
+                            handler: function () {
+                                var route = me.module.getRoute(me.module.state.editingRouteId);
+                                if (!route) return;
+                                Ext.Msg.confirm(l('Очистка трассы'),
+                                    l('Удалить оба направления трассы этого маршрута?'), function (btn) {
+                                        if (btn !== 'yes') return;
+                                        route.points = { forward: [], backward: [] };
+                                        route.lengthForward = 0;
+                                        route.lengthBackward = 0;
+                                        me.module.saveDb();
+                                        me.module.drawRouteOnMap(route.id);
+                                        me.refreshAll();
+                                    });
+                            }
+                        }
+                    ]
                 }
             ]
         });
+    },
+
+    updateTraceInfo: function () {
+        var me = this;
+        var route = me.module.getRoute(me.module.state.editingRouteId);
+        if (!route) return;
+        var f = ((route.points || {}).forward || []).length;
+        var b = ((route.points || {}).backward || []).length;
+        var draft = '';
+        if (me.module.state.drawMode && me.module.state.drawMode !== 'stop') {
+            draft = '<div class="pt-trace-draft">' +
+                l('Идёт рисование') + ': ' +
+                (me.module.state.drawMode === 'forward' ? l('прямое') : l('обратное')) +
+                ' · ' + l('точек') + ': ' + me.module.state.drawPoints.length +
+                ' · ' + l('длина') + ': ' +
+                (Math.round(me.module.polylineLength(me.module.state.drawPoints) * 10) / 10) + ' ' + l('км') +
+                '</div>';
+        }
+        me.traceInfo.update(
+            '<div class="pt-trace-box">' +
+                '<div class="pt-trace-row"><span class="pt-trace-dot pt-dot-forward"></span>' +
+                    l('Прямое') + ': <b>' + f + '</b> ' + l('точек') + ', <b>' +
+                    (route.lengthForward || 0) + '</b> ' + l('км') + '</div>' +
+                '<div class="pt-trace-row"><span class="pt-trace-dot pt-dot-backward"></span>' +
+                    l('Обратное') + ': <b>' + b + '</b> ' + l('точек') + ', <b>' +
+                    (route.lengthBackward || 0) + '</b> ' + l('км') + '</div>' +
+                draft +
+            '</div>'
+        );
     },
 
     // --- Режимы ---
@@ -1763,12 +1896,7 @@ Ext.define('Store.passenger_transit.view.RouteEditorPanel', {
         me.refreshModesTab();
         me.refreshVehiclesTab();
         me.refreshExecutionTab();
-        me.traceInfo.setValue(
-            l('Прямое') + ': ' + ((route.points || {}).forward || []).length + ' ' + l('точек') + ', ' +
-            (route.lengthForward || 0) + ' ' + l('км') + '   |   ' +
-            l('Обратное') + ': ' + ((route.points || {}).backward || []).length + ' ' + l('точек') + ', ' +
-            (route.lengthBackward || 0) + ' ' + l('км')
-        );
+        me.updateTraceInfo();
     },
 
     refreshStopsTab: function () {

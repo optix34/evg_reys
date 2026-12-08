@@ -2142,3 +2142,71 @@
 .pt-stop-picker .x-grid-cell {
     font-size: 12px;
 }
+
+/* ==========================================================================
+   33. ТРАССА МАРШРУТА
+   ========================================================================== */
+.pt-trace-toolbar {
+    background: var(--pt-bg-alt) !important;
+    border-bottom: 1px solid var(--pt-border) !important;
+    padding: 6px 8px !important;
+}
+
+.pt-trace-box {
+    background: var(--pt-bg-alt);
+    border: 1px solid var(--pt-border);
+    border-radius: var(--pt-radius);
+    padding: 10px 12px;
+}
+
+.pt-trace-row {
+    align-items: center;
+    color: var(--pt-text);
+    display: flex;
+    font-size: 13px;
+    gap: 8px;
+    line-height: 1.8;
+}
+
+.pt-trace-dot {
+    border-radius: 50%;
+    display: inline-block;
+    height: 10px;
+    width: 10px;
+}
+
+.pt-dot-forward { background: #2563eb; }
+.pt-dot-backward { background: #dc2626; }
+
+.pt-trace-draft {
+    border-top: 1px dashed var(--pt-border-strong);
+    color: var(--pt-primary);
+    font-size: 12px;
+    margin-top: 8px;
+    padding-top: 8px;
+}
+
+.pt-trace-hint-inner {
+    background: var(--pt-info-light);
+    border: 1px solid #bae6fd;
+    border-radius: var(--pt-radius);
+    color: #075985;
+    font-size: 12px;
+    line-height: 1.5;
+    margin-top: 10px;
+    padding: 10px 12px;
+}
+
+.pt-draft-point {
+    background: transparent !important;
+    border: none !important;
+}
+
+.pt-draft-point-dot {
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.4);
+    height: 12px;
+    width: 12px;
+    cursor: grab;
+}
