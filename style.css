@@ -1815,3 +1815,67 @@
         page-break-inside: avoid;
     }
 }
+
+/* ==========================================================================
+   26. ТС НА МАРШРУТЕ — ИКОНКА С НОМЕРОМ МАРШРУТА
+   ========================================================================== */
+.pt-vehicle-marker {
+    background: transparent !important;
+    border: none !important;
+}
+
+.pt-vehicle-marker-body {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 28px;
+    padding: 0 8px;
+    background: linear-gradient(135deg, var(--pt-primary) 0%, var(--pt-primary-hover) 100%);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    border: 2px solid #ffffff;
+    border-radius: 8px;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
+    white-space: nowrap;
+}
+
+.pt-vehicle-marker-body::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -8px;
+    margin-left: -6px;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-top: 8px solid var(--pt-primary-hover);
+}
+
+.pt-vehicle-marker-num {
+    letter-spacing: 0.3px;
+}
+
+.pt-vehicle-marker-offline .pt-vehicle-marker-body {
+    background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%);
+}
+
+.pt-vehicle-marker-offline .pt-vehicle-marker-body::after {
+    border-top-color: #64748b;
+}
+
+.pt-vehicle-tooltip {
+    background: rgba(15, 23, 42, 0.92) !important;
+    border: none !important;
+    color: #ffffff !important;
+    font-size: 12px !important;
+    border-radius: 6px !important;
+    padding: 4px 8px !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3) !important;
+}
+
+.pt-vehicle-tooltip::before {
+    border-top-color: rgba(15, 23, 42, 0.92) !important;
+}

@@ -13,6 +13,250 @@ Ext.define('Store.passenger_transit.Module', {
         return this.backendBaseUrl + '/api/' + action;
     },
 
+    // ==================== ЛОКАЛЬНОЕ ХРАНИЛИЩЕ ДАННЫХ ====================
+    // Внешний бэкенд (ngrok) недоступен, поэтому маршруты, остановки, метки и
+    // привязки ТС хранятся в localStorage браузера. Все запросы к backendBaseUrl
+    // перехватываются и обслуживаются локально (installLocalApi).
+
+    dbKey: 'passenger_transit_db_v1',
+
+    initLocalDb: function () {
+        var me = this;
+        var raw = null;
+        try {
+            raw = window.localStorage.getItem(me.dbKey);
+        } catch (e) {
+            raw = null;
+        }
+        var db = null;
+        if (raw) {
+            try { db = Ext.decode(raw); } catch (e) { db = null; }
+        }
+        if (!db || typeof db !== 'object') db = {};
+        db.routes = Ext.isArray(db.routes) ? db.routes : [];
+        db.stopsCatalog = Ext.isArray(db.stopsCatalog) ? db.stopsCatalog : [];
+        db.tags = Ext.isArray(db.tags) ? db.tags : [];
+        db.vehicles = Ext.isArray(db.vehicles) ? db.vehicles : [];
+        db.seq = db.seq || { route: 0, stop: 0, tag: 0, vehicle: 0 };
+        me.db = db;
+    },
+
+    saveLocalDb: function () {
+        try {
+            window.localStorage.setItem(this.dbKey, Ext.encode(this.db));
+        } catch (e) {
+            Ext.log('passenger_transit: cannot save local db: ' + e.message);
+        }
+    },
+
+    nextId: function (kind) {
+        var seq = this.db.seq;
+        seq[kind] = (seq[kind] || 0) + 1;
+        return seq[kind];
+    },
+
+    findLocalRoute: function (routeId) {
+        var found = null;
+        Ext.each(this.db.routes, function (r) {
+            if (String(r.id) === String(routeId)) { found = r; return false; }
+        });
+        return found;
+    },
+
+    localRoutesWithCounts: function () {
+        var me = this;
+        return Ext.Array.map(me.db.routes, function (r) {
+            var copy = Ext.apply({}, r);
+            copy.vehicle_count = me.db.vehicles.filter(function (v) {
+                return String(v.route_id) === String(r.id);
+            }).length;
+            copy.stops = r.stops || [];
+            return copy;
+        });
+    },
+
+    // Перехват запросов к внешнему бэкенду: отвечаем локально, синхронно
+    installLocalApi: function () {
+        var me = this;
+        if (me.localApiInstalled) return;
+        me.localApiInstalled = true;
+        var base = me.backendBaseUrl;
+        var origRequest = Ext.Ajax.request;
+
+        Ext.Ajax.request = function (options) {
+            var url = options && options.url;
+            if (typeof url === 'string' && base && url.indexOf(base) === 0) {
+                var action = url.substring(base.length).replace(/^\/+/, '').replace(/^api\//, '');
+                var payload;
+                try {
+                    payload = me.localApi(action, options);
+                } catch (e) {
+                    Ext.log('passenger_transit: local api error: ' + e.message);
+                    payload = { success: false, error: e.message };
+                }
+                var response = { responseText: Ext.encode(payload), status: 200, responseXML: null };
+                if (options.success) options.success.call(options.scope || me, response, options);
+                if (options.callback) options.callback.call(options.scope || me, options, true, response);
+                return { abort: Ext.emptyFn };
+            }
+            return origRequest.apply(Ext.Ajax, arguments);
+        };
+    },
+
+    localApi: function (action, options) {
+        var me = this;
+        var method = (options.method || 'GET').toUpperCase();
+        var data = options.jsonData || {};
+        var parts = String(action).split('/');
+        var entity = parts[0];
+        var id = parts[1];
+
+        // --- маршруты ---
+        if (entity === 'routes' && !id) {
+            if (method === 'GET') {
+                return { success: true, routes: me.localRoutesWithCounts() };
+            }
+            if (method === 'POST') {
+                var route = {
+                    id: me.nextId('route'),
+                    name: data.name || 'Маршрут ' + (me.db.routes.length + 1),
+                    route_number: data.route_number || '',
+                    created_at: new Date().toISOString(),
+                    stops: [],
+                    forward_points: [],
+                    backward_points: []
+                };
+                Ext.apply(route, data);
+                route.id = me.db.seq.route;
+                me.db.routes.push(route);
+                me.saveLocalDb();
+                return { success: true, id: route.id, route: route };
+            }
+        }
+
+        if (entity === 'routes' && id) {
+            var routeFound = me.findLocalRoute(id);
+            if (method === 'PUT') {
+                if (routeFound) {
+                    Ext.apply(routeFound, data);
+                    me.saveLocalDb();
+                }
+                return { success: true };
+            }
+            if (method === 'DELETE') {
+                me.db.routes = me.db.routes.filter(function (r) { return String(r.id) !== String(id); });
+                me.db.vehicles = me.db.vehicles.filter(function (v) { return String(v.route_id) !== String(id); });
+                me.saveLocalDb();
+                return { success: true };
+            }
+            if (method === 'GET') return { success: true, route: routeFound };
+        }
+
+        // --- справочник остановок ---
+        if (entity === 'stops-catalog' && !id) {
+            if (method === 'GET') return { success: true, stops: me.db.stopsCatalog };
+            if (method === 'POST') {
+                var stop = {
+                    id: me.nextId('stop'),
+                    name: '',
+                    lat: 0,
+                    lon: 0,
+                    radius: 30
+                };
+                Ext.apply(stop, data);
+                stop.id = me.db.seq.stop;
+                me.db.stopsCatalog.push(stop);
+                me.saveLocalDb();
+                return { success: true, id: stop.id, stop: stop };
+            }
+        }
+
+        if (entity === 'stops-catalog' && id) {
+            var stopIdx = -1;
+            Ext.each(me.db.stopsCatalog, function (s, i) { if (String(s.id) === String(id)) { stopIdx = i; return false; } });
+            if (method === 'PUT') {
+                if (stopIdx >= 0) {
+                    Ext.apply(me.db.stopsCatalog[stopIdx], data);
+                    me.saveLocalDb();
+                }
+                return { success: true };
+            }
+            if (method === 'DELETE') {
+                if (stopIdx >= 0) me.db.stopsCatalog.splice(stopIdx, 1);
+                me.saveLocalDb();
+                return { success: true };
+            }
+        }
+
+        // --- привязка ТС к маршруту ---
+        if (entity === 'vehicles' && !id) {
+            if (method === 'POST') {
+                var already = false;
+                Ext.each(me.db.vehicles, function (v) {
+                    if (String(v.route_id) === String(data.route_id) && String(v.vehicle_id) === String(data.vehicle_id)) {
+                        already = true;
+                        return false;
+                    }
+                });
+                if (!already) {
+                    me.db.vehicles.push({
+                        id: me.nextId('vehicle'),
+                        route_id: data.route_id,
+                        vehicle_id: String(data.vehicle_id),
+                        vehicle_number: data.vehicle_number || ''
+                    });
+                    me.saveLocalDb();
+                }
+                return { success: true };
+            }
+            if (method === 'DELETE') {
+                me.db.vehicles = me.db.vehicles.filter(function (v) {
+                    return !(String(v.route_id) === String(data.route_id) && String(v.vehicle_id) === String(data.vehicle_id));
+                });
+                me.saveLocalDb();
+                return { success: true };
+            }
+        }
+
+        if (entity === 'vehicles' && id) {
+            var bound = me.db.vehicles.filter(function (v) { return String(v.route_id) === String(id); });
+            return { success: true, vehicles: bound };
+        }
+
+        // --- точки линии маршрута ---
+        if (entity === 'route-points') {
+            var routeForPoints = me.findLocalRoute(data.route_id);
+            if (routeForPoints) {
+                var key = data.direction === 'backward' ? 'backward_points' : 'forward_points';
+                routeForPoints[key] = Ext.isArray(data.points) ? data.points : [];
+                me.saveLocalDb();
+            }
+            return { success: true };
+        }
+
+        // --- RFID метки ---
+        if (entity === 'rfid-tags') {
+            if (method === 'GET') return { success: true, tags: me.db.tags };
+            if (method === 'POST') {
+                var tag = { id: me.nextId('tag') };
+                Ext.apply(tag, data);
+                tag.id = me.db.seq.tag;
+                me.db.tags.push(tag);
+                me.saveLocalDb();
+                return { success: true, id: tag.id, tag: tag };
+            }
+        }
+
+        // --- аналитика рейсов (локально не считается) ---
+        if (entity === 'trips') {
+            if (id === 'track') return { success: true, track: [], trips_count: 0 };
+            if (id === 'timeline') return { success: true, timeline: { hours: [], trips: [] } };
+        }
+
+        return { success: false, error: 'unknown action: ' + action };
+    },
+
+
     state: {
         currentPanel: 'routes',  // 'routes' | 'route-edit' | 'stops' | 'stop-edit'
 
@@ -190,11 +434,16 @@ Ext.define('Store.passenger_transit.Module', {
                 });
             }
 
+            // Локальное хранилище данных расширения (внешний бэкенд недоступен)
+            me.initLocalDb();
+            me.installLocalApi();
+
             // Load data
             me.loadStopsCatalog();
             me.loadRfidTags();
             me.loadRoutes();
             me.loadVehiclesFromPilot();
+            me.startVehicleRefresh();
 
             // Создаем док-панели (мнемосхема справа, график рейсов снизу) после инициализации
             setTimeout(function () {
@@ -233,15 +482,20 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     onTabActivated: function() {
-        this.state.isTabActive = true;
-        this.drawAllCatalogStops();
-        this.showDockedPanels();
+        var me = this;
+        me.state.isTabActive = true;
+        me.drawAllCatalogStops();
+        me.showDockedPanels();
+        me.loadVehiclesFromPilot(function () {
+            me.drawVehicleMarkers();
+        });
     },
 
     onTabDeactivated: function() {
         this.state.isTabActive = false;
         this.clearAllCatalogStops();
         this.hideDockedPanels();
+        this.clearVehicleMarkers();
     },
 
     // ==================== ДОК-ПАНЕЛИ: МНЕМОСХЕМА СПРАВА, ГРАФИК РЕЙСОВ СНИЗУ ====================
@@ -418,7 +672,7 @@ Ext.define('Store.passenger_transit.Module', {
 
     // ==================== PILOT API INTEGRATION ====================
 
-    loadVehiclesFromPilot: function () {
+    loadVehiclesFromPilot: function (callback) {
         var me = this;
         Ext.Ajax.request({
             url: '/ax/tree.php',
@@ -426,8 +680,12 @@ Ext.define('Store.passenger_transit.Module', {
             success: function (resp) {
                 var groups = Ext.decode(resp.responseText);
                 me.state.pilotVehicles = me.parsePilotTree(groups);
+                if (callback) callback.call(me, me.state.pilotVehicles);
             },
-            failure: function () { Ext.log('passenger_transit: failed to load vehicles from PILOT'); }
+            failure: function () {
+                Ext.log('passenger_transit: failed to load vehicles from PILOT');
+                if (callback) callback.call(me, me.state.pilotVehicles);
+            }
         });
     },
 
@@ -987,6 +1245,7 @@ Ext.define('Store.passenger_transit.Module', {
         if (me.timelinePanel) me.timelinePanel.renderChart(me.getTimeline(routeId));
 
         me.updateRouteVehiclesGrid(routeId);
+        me.drawVehicleMarkers();
     },
 
     drawRouteStops: function(routeId, stops) {
@@ -1078,22 +1337,34 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     bindVehicle: function (routeId, vehicleId, vehicleNumber) {
+        var me = this;
         Ext.Ajax.request({
-            url: this.getBackendUrl('vehicles'),
+            url: me.getBackendUrl('vehicles'),
             method: 'POST',
             jsonData: { route_id: routeId, vehicle_id: vehicleId, vehicle_number: vehicleNumber },
             success: function (resp) {
                 var data = Ext.decode(resp.responseText);
-                if (data.success) Ext.toast({ html: l('ТС привязано'), align: 'br', timeout: 2000 });
+                if (data.success) {
+                    Ext.toast({ html: l('ТС привязано'), align: 'br', timeout: 2000 });
+                    me.loadRoutes();
+                    me.drawVehicleMarkers();
+                    me.updateRouteVehiclesGrid(routeId);
+                }
             }
         });
     },
 
     unbindVehicle: function (routeId, vehicleId) {
+        var me = this;
         Ext.Ajax.request({
-            url: this.getBackendUrl('vehicles'),
+            url: me.getBackendUrl('vehicles'),
             method: 'DELETE',
-            jsonData: { route_id: routeId, vehicle_id: vehicleId }
+            jsonData: { route_id: routeId, vehicle_id: vehicleId },
+            success: function () {
+                me.loadRoutes();
+                me.drawVehicleMarkers();
+                me.updateRouteVehiclesGrid(routeId);
+            }
         });
     },
 
@@ -1144,7 +1415,7 @@ Ext.define('Store.passenger_transit.Module', {
         var gridData = [];
         Ext.each(boundVehicles, function(v) {
             var trackInfo = me.getVehicleTrack(v.vehicle_id, routeId);
-            var pilotVeh = me.state.pilotVehicles.find(function(pv) { return pv.id === v.vehicle_id; });
+            var pilotVeh = me.findPilotVehicle(v.vehicle_id);
 
             var direction = 'forward';
             if (trackInfo.track && trackInfo.track.length > 1) {
@@ -1174,15 +1445,168 @@ Ext.define('Store.passenger_transit.Module', {
         if (map && map.map && trackInfo.track.length > 0) {
             var bounds = L.latLngBounds(trackInfo.track.map(function(p) { return [p.lat, p.lon]; }));
             map.map.fitBounds(bounds, { padding: [50, 50] });
+            return;
         }
+        var marker = me.state.mapLayers.vehicles[vehicleId];
+        if (marker && map && map.setMapCenter) {
+            var ll = marker.getLatLng();
+            map.setMapCenter(ll.lat, ll.lng, { zoom: 15 });
+        }
+    },
+
+    // ---- ТС на маршрутах: иконки с номером маршрута ----
+
+    startVehicleRefresh: function () {
+        var me = this;
+        if (me.vehicleRefreshTimer) return;
+        me.vehicleRefreshTimer = setInterval(function () {
+            if (!me.state.isTabActive) return;
+            me.loadVehiclesFromPilot(function () {
+                me.drawVehicleMarkers();
+                me.refreshVehiclePositions();
+            });
+        }, 30000);
+    },
+
+    routeNumberLabel: function (route) {
+        if (!route) return '?';
+        var num = String(route.route_number || '').trim();
+        if (!num) {
+            var match = String(route.name || '').match(/\d+[А-Яа-яA-Za-z]?/);
+            num = match ? match[0] : String(route.name || '').slice(0, 4);
+        }
+        return num || '?';
+    },
+
+    findPilotVehicle: function (vehicleId) {
+        var found = null;
+        Ext.each(this.state.pilotVehicles, function (pv) {
+            if (String(pv.id) === String(vehicleId)) { found = pv; return false; }
+        });
+        return found;
+    },
+
+    // Привязки по vehicle_id: первая запись (ТС может стоять только на одном маршруте)
+    getVehicleBindings: function () {
+        var me = this;
+        var map = {};
+        Ext.each((me.db && me.db.vehicles) || [], function (b) {
+            var key = String(b.vehicle_id);
+            if (!map[key]) map[key] = b;
+        });
+        return map;
+    },
+
+    drawVehicleMarkers: function () {
+        var me = this;
+        var map = me.getPilotMap();
+        if (!map || !map.map) return 0;
+
+        var bindings = me.getVehicleBindings();
+        var placed = 0;
+
+        Ext.each(me.state.pilotVehicles, function (veh) {
+            var binding = bindings[String(veh.id)];
+            if (!binding) return;
+
+            var lat = parseFloat(veh.lat);
+            var lon = parseFloat(veh.lon);
+            if (!lat || !lon) return;
+
+            var route = me.getRouteById(binding.route_id);
+            var label = me.routeNumberLabel(route);
+            var marker = me.state.mapLayers.vehicles[veh.id];
+
+            if (marker) {
+                marker.setLatLng([lat, lon]);
+                me.updateVehicleMarkerIcon(marker, label, veh);
+            } else {
+                marker = L.marker([lat, lon], {
+                    icon: me.buildVehicleIcon(label),
+                    zIndexOffset: 1000,
+                    riseOnHover: true
+                }).addTo(map.map);
+
+                marker.bindTooltip(me.vehicleTooltip(veh, label), {
+                    direction: 'top', offset: [0, -34], className: 'pt-vehicle-tooltip'
+                });
+                marker.on('click', function () {
+                    me.selectVehicle(veh.id, binding.route_id);
+                });
+
+                me.state.mapLayers.vehicles[veh.id] = marker;
+            }
+            placed++;
+        });
+
+        // убираем маркеры ТС, которые больше не привязаны
+        Ext.Object.each(me.state.mapLayers.vehicles || {}, function (key, marker) {
+            if (!bindings[String(key)]) {
+                if (marker && map.map.removeLayer) map.map.removeLayer(marker);
+                delete me.state.mapLayers.vehicles[key];
+            }
+        });
+
+        return placed;
+    },
+
+    refreshVehiclePositions: function () {
+        var me = this;
+        var map = me.getPilotMap();
+        if (!map || !map.map) return;
+        var bindings = me.getVehicleBindings();
+        Ext.each(me.state.pilotVehicles, function (veh) {
+            var marker = me.state.mapLayers.vehicles[veh.id];
+            if (!marker) return;
+            var lat = parseFloat(veh.lat);
+            var lon = parseFloat(veh.lon);
+            if (!lat || !lon) return;
+            marker.setLatLng([lat, lon]);
+            var route = me.getRouteById((bindings[String(veh.id)] || {}).route_id);
+            marker.setTooltipContent && marker.setTooltipContent(me.vehicleTooltip(veh, me.routeNumberLabel(route)));
+        });
+    },
+
+    buildVehicleIcon: function (label) {
+        return L.divIcon({
+            className: 'pt-vehicle-marker',
+            html: '<div class="pt-vehicle-marker-body">' +
+                      '<div class="pt-vehicle-marker-num">' + Ext.String.htmlEncode(label) + '</div>' +
+                  '</div>',
+            iconSize: [46, 40],
+            iconAnchor: [23, 38]
+        });
+    },
+
+    updateVehicleMarkerIcon: function (marker, label, veh) {
+        marker.setIcon(this.buildVehicleIcon(label));
+    },
+
+    vehicleTooltip: function (veh, label) {
+        return Ext.String.htmlEncode(String(veh.number || veh.name || '') + ' · маршрут ' + label +
+            (veh.online ? '' : ' · не на связи'));
+    },
+
+    clearVehicleMarkers: function () {
+        var me = this;
+        var map = me.getPilotMap();
+        if (map && map.map) {
+            Ext.Object.each(me.state.mapLayers.vehicles || {}, function (key, marker) {
+                if (marker && map.map.removeLayer) map.map.removeLayer(marker);
+            });
+        }
+        me.state.mapLayers.vehicles = {};
     },
 
     showVehicleBindingDialog: function (routeId) {
         var me = this;
         var route = me.getRouteById(routeId);
         if (!route) return;
-        var boundVehicles = me.getRouteVehicles(routeId);
-        me.createVehicleBindingWindow(route, boundVehicles);
+        // список ТС берём из PILOT (объекты, заведённые клиенту) — обновляем перед показом
+        me.loadVehiclesFromPilot(function () {
+            var boundVehicles = me.getRouteVehicles(routeId);
+            me.createVehicleBindingWindow(route, boundVehicles);
+        });
     },
 
     createVehicleBindingWindow: function (route, boundVehicles) {
@@ -1191,7 +1615,9 @@ Ext.define('Store.passenger_transit.Module', {
             fields: ['id', 'name', 'number', 'group', 'online'],
             data: me.state.pilotVehicles,
             filters: [function (item) {
-                return !boundVehicles.some(function (bv) { return bv.vehicle_id === item.data.id; });
+                return !boundVehicles.some(function (bv) {
+                    return String(bv.vehicle_id) === String(item.data.id);
+                });
             }]
         });
 
@@ -1257,13 +1683,16 @@ Ext.define('Store.passenger_transit.Module', {
                             Ext.Msg.alert(l('Внимание'), l('Выберите хотя бы одно ТС'));
                             return;
                         }
-                        Ext.each(sel, function (r) { me.bindVehicle(route.id, r.get('id'), r.get('number')); });
-                        setTimeout(function() {
-                            boundStore.reload();
-                            pilotStore.reload();
-                            leftGrid.getSelectionModel().deselectAll();
-                            if (me.state.selectedRoute) me.updateRouteVehiclesGrid(me.state.selectedRoute);
-                        }, 500);
+                        Ext.each(sel, function (r) {
+                            me.bindVehicle(route.id, r.get('id'), r.get('number'));
+                            pilotStore.remove(r);
+                            boundStore.add({
+                                id: r.get('id'),
+                                vehicle_id: r.get('id'),
+                                vehicle_number: r.get('number')
+                            });
+                        });
+                        leftGrid.getSelectionModel().deselectAll();
                     }
                 },
                 { text: l('Закрыть'), handler: function () { win.close(); } }
