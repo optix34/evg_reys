@@ -1442,7 +1442,7 @@ Ext.define('Store.passenger_transit.Module', {
                         info: 'HTTP ' + resp.status + ' · ' + text.length + ' симв. · ' +
                               (arr ? (arr.length + ' записей, triggerdata: ' + (me.hasTriggerData(arr) ? 'да' : 'нет'))
                                    : 'массив не найден') +
-                              ' · ' + text.slice(0, 140).replace(/\s+/g, ' ')
+                              ' · ' + text.slice(0, 320).replace(/\s+/g, ' ')
                     });
                     next();
                 },
