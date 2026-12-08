@@ -672,44 +672,121 @@ Ext.define('Store.passenger_transit.Module', {
 
     // ==================== PILOT API INTEGRATION ====================
 
+    // Источники объектов: сначала пользовательский tree.php, затем API админки и пользовательский API
+    vehicleSources: [
+        { url: '/ax/tree.php', params: { vehs: 1, state: 1, lat: 1, lon: 1, dir: 1, speed: 1 }, label: 'tree.php' },
+        { url: '/backend/api.php', params: { cmd: 'vehicles', node: 1 }, label: 'admin api vehicles' },
+        { url: '/api/api.php', params: { cmd: 'list', node: 1 }, label: 'user api list' }
+    ],
+
     loadVehiclesFromPilot: function (callback) {
+        this.loadVehiclesFromSource(0, callback);
+    },
+
+    loadVehiclesFromSource: function (index, callback) {
         var me = this;
+        var sources = me.vehicleSources;
+        if (!sources || index >= sources.length) {
+            if (callback) callback.call(me, me.state.pilotVehicles || []);
+            return;
+        }
+        var src = sources[index];
         Ext.Ajax.request({
-            url: '/ax/tree.php',
-            params: { vehs: 1, state: 1, lat: 1, lon: 1, dir: 1, speed: 1 },
+            url: src.url,
+            params: src.params,
+            timeout: 20000,
             success: function (resp) {
-                var groups = Ext.decode(resp.responseText);
-                me.state.pilotVehicles = me.parsePilotTree(groups);
-                if (callback) callback.call(me, me.state.pilotVehicles);
+                var text = resp.responseText || '';
+                var data = null;
+                try { data = Ext.decode(text); } catch (e) { data = null; }
+                var vehicles = me.parsePilotTree(data);
+                if (vehicles.length) {
+                    me.state.pilotVehicles = vehicles;
+                    me.state.vehiclesSource = src.label;
+                    me.state.vehiclesRaw = text.slice(0, 900);
+                    Ext.log('passenger_transit: vehicles loaded from ' + src.label + ': ' + vehicles.length);
+                    if (callback) callback.call(me, vehicles);
+                } else {
+                    me.state.vehiclesDebug = me.state.vehiclesDebug || [];
+                    me.state.vehiclesDebug.push(src.label + ': 0 (' + text.slice(0, 160) + ')');
+                    me.loadVehiclesFromSource(index + 1, callback);
+                }
             },
-            failure: function () {
-                Ext.log('passenger_transit: failed to load vehicles from PILOT');
-                if (callback) callback.call(me, me.state.pilotVehicles);
+            failure: function (resp) {
+                me.state.vehiclesDebug = me.state.vehiclesDebug || [];
+                me.state.vehiclesDebug.push(src.label + ': запрос не выполнен' + (resp && resp.status ? ' (' + resp.status + ')' : ''));
+                me.loadVehiclesFromSource(index + 1, callback);
             }
         });
     },
 
-    parsePilotTree: function (groups) {
+    // Терпимый разбор: поддерживаем дерево PILOT, плоские списки админского и пользовательского API
+    parsePilotTree: function (data) {
+        var me = this;
         var vehicles = [];
-        if (!Ext.isArray(groups)) return vehicles;
-        function walk(items, parentGroup) {
-            Ext.each(items, function (item) {
-                if (item.children && Ext.isArray(item.children)) {
-                    walk(item.children, item.name);
-                } else if (item.id && item.name) {
-                    vehicles.push({
-                        id: item.id, name: item.name,
-                        number: item.number || item.name,
-                        group: parentGroup || '',
-                        lat: item.lat || 0, lon: item.lon || item.lng || 0,
-                        dir: item.dir || 0, speed: item.speed || 0,
-                        online: item.state === 1
-                    });
-                }
+        var seen = {};
+
+        function addVehicle(obj, groupName) {
+            if (!obj || typeof obj !== 'object') return;
+            var id = obj.id != null ? obj.id : (obj.agentid != null ? obj.agentid : obj.veh_id);
+            if (id == null || id === '') return;
+            var key = String(id);
+            if (seen[key]) return;
+            seen[key] = true;
+
+            var number = obj.number || obj.vehiclenumber || obj.plate || obj.name || obj.text || '';
+            var lat = obj.lat != null ? obj.lat : (obj.latitude != null ? obj.latitude : 0);
+            var lon = obj.lon != null ? obj.lon : (obj.lng != null ? obj.lng : (obj.longitude != null ? obj.longitude : 0));
+
+            vehicles.push({
+                id: id,
+                name: obj.name || obj.text || number || ('ID ' + id),
+                number: number || ('ID ' + id),
+                group: obj.folder || obj.group || groupName || '',
+                lat: parseFloat(lat) || 0,
+                lon: parseFloat(lon) || 0,
+                dir: obj.dir || 0,
+                speed: obj.speed || 0,
+                online: obj.state === 1 || obj.online === true || obj.on === 1
             });
         }
-        walk(groups);
+
+        function walk(items, parentGroup) {
+            if (!Ext.isArray(items)) return;
+            Ext.each(items, function (item) {
+                if (!item || typeof item !== 'object') return;
+                var children = item.children || (item.veh && item.veh.children);
+                if (Ext.isArray(children) && children.length) {
+                    walk(children, item.name || item.text || item.folder || parentGroup);
+                    return;
+                }
+                var obj = item.veh || item.vehicle || item;
+                addVehicle(obj, item.folder || parentGroup);
+            });
+        }
+
+        if (Ext.isArray(data)) {
+            walk(data, '');
+        } else if (data && Ext.isArray(data.data)) {
+            walk(data.data, '');
+        } else if (data && Ext.isArray(data.list)) {
+            walk(data.list, '');
+        } else if (data && Ext.isArray(data.vehicles)) {
+            walk(data.vehicles, '');
+        } else if (data && Ext.isArray(data.tree)) {
+            walk(data.tree, '');
+        }
         return vehicles;
+    },
+
+    // Диагностика: что ответили источники объектов
+    showVehiclesDiagnostics: function () {
+        var me = this;
+        var info = 'Загружено объектов: ' + ((me.state.pilotVehicles || []).length) + '\n' +
+                   'Источник: ' + (me.state.vehiclesSource || '—') + '\n\n' +
+                   'Ответы:\n' + ((me.state.vehiclesDebug || []).join('\n') || '—');
+        Ext.Msg.alert(l('Диагностика загрузки ТС'), '<pre style="white-space:pre-wrap;font-size:11px;max-height:320px;overflow:auto">' +
+            Ext.String.htmlEncode(info) + '</pre>');
     },
 
     // ==================== RFID МЕТКИ ====================
@@ -1637,6 +1714,19 @@ Ext.define('Store.passenger_transit.Module', {
                     region: 'west', title: l('Доступные ТС (из PILOT)'), width: 380, split: true, layout: 'fit',
                     items: [{
                         xtype: 'grid', store: pilotStore,
+                        emptyText: l('Объекты не загрузились. Нажмите «Диагностика» вверху панели.'),
+                        tbar: [
+                            {
+                                xtype: 'tbtext',
+                                text: l('Объектов') + ': ' + ((me.state.pilotVehicles || []).length) +
+                                      ' · ' + (me.state.vehiclesSource || '—')
+                            },
+                            '->',
+                            {
+                                text: l('Диагностика'), iconCls: 'fa fa-bug',
+                                handler: function () { me.showVehiclesDiagnostics(); }
+                            }
+                        ],
                         columns: [
                             {
                                 text: l('ТС'), dataIndex: 'number', flex: 1,
