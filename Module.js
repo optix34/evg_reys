@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.0.2',
+    version: '2.0.3',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -57,7 +57,7 @@ Ext.define('Store.passenger_transit.Module', {
             iconCls: 'fa fa-bus',
             iconAlign: 'top',
             minimized: false,
-            width: 470,
+            width: 640,
             layout: 'fit',
             items: [me.navContainer]
         });
@@ -122,7 +122,9 @@ Ext.define('Store.passenger_transit.Module', {
                 {
                     text: l('План/факт'), iconCls: 'fa fa-chart-column', toggleGroup: 'pt-section',
                     handler: function () { me.showPanel('plan'); }
-                }
+                },
+                '->',
+                { xtype: 'tbtext', cls: 'pt-version', text: 'v' + (me.version || '') }
             ]
         });
     },
@@ -1386,142 +1388,132 @@ Ext.define('Store.passenger_transit.view.RouteEditorPanel', {
             ],
             listeners: {
                 selectionchange: function (sel, recs) {
-                    if (recs.length) {
-                        var st = me.module.getStop(recs[0].get('stopId'));
-                        if (st && st.lat) me.module.getPilotMap().setMapCenter(st.lat, st.lon, { zoom: 15 });
-                    }
+                    if (!recs.length) return;
+                    var st = me.module.getStop(recs[0].get('stopId'));
+                    var map = me.module.getPilotMap();
+                    if (st && st.lat && map && map.setMapCenter) map.setMapCenter(st.lat, st.lon, { zoom: 15 });
                 }
             }
-        });
-
-        me.availableStopsStore = Ext.create('Ext.data.Store', {
-            fields: ['id', 'name'], data: []
-        });
-
-        me.availableStopsGrid = Ext.create('Ext.grid.Panel', {
-            store: me.availableStopsStore,
-            border: false,
-            cls: 'pt-available-stops-grid',
-            hideHeaders: true,
-            columns: [{ text: l('Остановка'), dataIndex: 'name', flex: 1 }]
         });
 
         me.stopCombo = Ext.create('Ext.form.field.ComboBox', {
             emptyText: l('Выберите остановку из справочника'),
             displayField: 'name', valueField: 'id',
             editable: true, anyMatch: true, queryMode: 'local',
-            flex: 1, width: 230, cls: 'pt-stop-combo',
+            fieldLabel: l('Остановка'), labelWidth: 90, anchor: '100%',
             store: Ext.create('Ext.data.Store', { fields: ['id', 'name'], data: [] })
         });
 
-        return Ext.create('Ext.panel.Panel', {
-            border: false, layout: 'border', cls: 'pt-stops-tab',
-            items: [
+        me.stopsHint = Ext.create('Ext.Component', {
+            cls: 'pt-stops-hint',
+            html: ''
+        });
+
+        me.attachForm = Ext.create('Ext.form.Panel', {
+            border: false,
+            bodyPadding: '10 10 4 10',
+            cls: 'pt-attach-form',
+            items: [me.stopCombo, me.stopsHint],
+            buttons: [
                 {
-                    region: 'center', layout: 'fit', border: false,
-                    dockedItems: [
-                        {
-                            xtype: 'toolbar', dock: 'top', cls: 'pt-stops-tabbar',
-                            items: [
-                                me.stopCombo,
-                                {
-                                    text: l('Привязать'), iconCls: 'fa fa-link', cls: 'pt-btn-primary',
-                                    handler: function () {
-                                        var stopId = me.stopCombo.getValue();
-                                        if (!stopId) {
-                                            Ext.Msg.alert(l('Внимание'), l('Выберите остановку из списка'));
-                                            return;
-                                        }
-                                        var route = me.module.getRoute(me.module.state.editingRouteId);
-                                        var dir = (route.stops && route.stops.length)
-                                            ? route.stops[route.stops.length - 1].direction : 'forward';
-                                        me.module.addStopToRoute(me.module.state.editingRouteId, stopId, dir, 0);
-                                        me.stopCombo.clearValue();
-                                        me.refreshStopsTab();
-                                        me.module.drawRouteOnMap(me.module.state.editingRouteId);
-                                    }
-                                },
-                                '->',
-                                {
-                                    text: l('Показать на карте'), iconCls: 'fa fa-map',
-                                    handler: function () { me.module.drawCatalogStops(); }
-                                }
-                            ]
-                        },
-                        {
-                            xtype: 'toolbar', dock: 'top', cls: 'pt-stops-actions',
-                            items: [
-                                {
-                                    text: l('↑'), tooltip: l('Выше'),
-                                    handler: function () {
-                                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
-                                        if (sel.length) { me.module.moveRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'), -1); me.refreshStopsTab(); }
-                                    }
-                                },
-                                {
-                                    text: l('↓'), tooltip: l('Ниже'),
-                                    handler: function () {
-                                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
-                                        if (sel.length) { me.module.moveRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'), 1); me.refreshStopsTab(); }
-                                    }
-                                },
-                                {
-                                    text: l('Направление'), iconCls: 'fa fa-exchange',
-                                    handler: function () {
-                                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
-                                        if (!sel.length) return;
-                                        var cur = sel[0].get('direction');
-                                        me.module.updateRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'),
-                                            { direction: cur === 'forward' ? 'backward' : 'forward' });
-                                        me.refreshStopsTab();
-                                        me.module.drawRouteOnMap(me.module.state.editingRouteId);
-                                    }
-                                },
-                                {
-                                    text: l('Контрольная'), iconCls: 'fa fa-flag',
-                                    handler: function () {
-                                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
-                                        if (!sel.length) return;
-                                        me.module.updateRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'),
-                                            { control: sel[0].get('control') ? 0 : 1 });
-                                        me.refreshStopsTab();
-                                    }
-                                },
-                                '->',
-                                {
-                                    text: l('Удалить'), iconCls: 'fa fa-trash',
-                                    handler: function () {
-                                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
-                                        if (!sel.length) return;
-                                        Ext.each(sel, function (r) { me.module.removeStopFromRoute(me.module.state.editingRouteId, r.get('stopId')); });
-                                        me.refreshStopsTab();
-                                        me.module.drawRouteOnMap(me.module.state.editingRouteId);
-                                    }
-                                }
-                            ]
-                        }
-                    ],
-                    items: [me.routeStopsGrid]
+                    text: l('Привязать к маршруту'), iconCls: 'fa fa-link', cls: 'pt-btn-primary',
+                    handler: function () { me.attachSelectedStop(); }
                 },
                 {
-                    region: 'east', width: 220, split: true, layout: 'fit', border: false,
-                    cls: 'pt-available-stops-wrap',
-                    tbar: [{ text: l('Доступные остановки'), cls: 'pt-tb-label' }],
-                    items: [me.availableStopsGrid],
-                    bbar: [{
-                        text: l('Добавить в маршрут'), iconCls: 'fa fa-plus',
-                        handler: function () {
-                            var sel = me.availableStopsGrid.getSelectionModel().getSelection();
-                            if (!sel.length) return;
-                            var route = me.module.getRoute(me.module.state.editingRouteId);
-                            var dir = (route.stops && route.stops.length) ? route.stops[route.stops.length - 1].direction : 'forward';
-                            me.module.addStopToRoute(me.module.state.editingRouteId, sel[0].get('id'), dir, 0);
-                            me.refreshStopsTab();
-                        }
-                    }]
+                    text: l('Новая остановка'), iconCls: 'fa fa-plus',
+                    handler: function () {
+                        if (me.module.stopsPanel) me.module.stopsPanel.openStopForm(null, null);
+                    }
                 }
             ]
         });
+
+        me.stopsActions = Ext.create('Ext.toolbar.Toolbar', {
+            cls: 'pt-stops-actions',
+            items: [
+                {
+                    text: l('Выше'), iconCls: 'fa fa-arrow-up',
+                    handler: function () { me.moveSelectedStop(-1); }
+                },
+                {
+                    text: l('Ниже'), iconCls: 'fa fa-arrow-down',
+                    handler: function () { me.moveSelectedStop(1); }
+                },
+                {
+                    text: l('Направление'), iconCls: 'fa fa-exchange',
+                    handler: function () {
+                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
+                        if (!sel.length) return;
+                        var cur = sel[0].get('direction');
+                        me.module.updateRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'),
+                            { direction: cur === 'forward' ? 'backward' : 'forward' });
+                        me.refreshStopsTab();
+                        me.module.drawRouteOnMap(me.module.state.editingRouteId);
+                    }
+                },
+                {
+                    text: l('Контрольная'), iconCls: 'fa fa-flag',
+                    handler: function () {
+                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
+                        if (!sel.length) return;
+                        me.module.updateRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'),
+                            { control: sel[0].get('control') ? 0 : 1 });
+                        me.refreshStopsTab();
+                    }
+                },
+                '->',
+                {
+                    text: l('Убрать из маршрута'), iconCls: 'fa fa-unlink',
+                    handler: function () {
+                        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
+                        if (!sel.length) return;
+                        Ext.each(sel, function (r) {
+                            me.module.removeStopFromRoute(me.module.state.editingRouteId, r.get('stopId'));
+                        });
+                        me.refreshStopsTab();
+                        me.module.drawRouteOnMap(me.module.state.editingRouteId);
+                    }
+                }
+            ]
+        });
+
+        return Ext.create('Ext.panel.Panel', {
+            border: false,
+            layout: 'fit',
+            cls: 'pt-stops-tab',
+            dockedItems: [
+                { xtype: 'panel', dock: 'top', border: false, cls: 'pt-attach-wrap', items: [me.attachForm] },
+                { xtype: 'panel', dock: 'bottom', border: false, items: [me.stopsActions] }
+            ],
+            items: [me.routeStopsGrid]
+        });
+    },
+
+    attachSelectedStop: function () {
+        var me = this;
+        var route = me.module.getRoute(me.module.state.editingRouteId);
+        if (!route) return;
+        var stopId = me.stopCombo.getValue();
+        if (!stopId) {
+            Ext.Msg.alert(l('Внимание'), l('Выберите остановку из выпадающего списка'));
+            return;
+        }
+        var dir = (route.stops && route.stops.length)
+            ? route.stops[route.stops.length - 1].direction
+            : 'forward';
+        me.module.addStopToRoute(route.id, stopId, dir, 0);
+        me.stopCombo.clearValue();
+        me.refreshStopsTab();
+        me.module.drawRouteOnMap(route.id);
+    },
+
+    moveSelectedStop: function (delta) {
+        var me = this;
+        var sel = me.routeStopsGrid.getSelectionModel().getSelection();
+        if (!sel.length) return;
+        me.module.moveRouteStop(me.module.state.editingRouteId, sel[0].get('stopId'), delta);
+        me.refreshStopsTab();
+        me.module.drawRouteOnMap(me.module.state.editingRouteId);
     },
 
     // --- Трасса ---
@@ -1769,6 +1761,18 @@ Ext.define('Store.passenger_transit.view.RouteEditorPanel', {
         });
         me.availableStopsStore.loadData(available);
         if (me.stopCombo) me.stopCombo.getStore().loadData(available);
+
+        if (me.stopsHint) {
+            var hint;
+            if (!(me.module.db.stops || []).length) {
+                hint = l('Справочник остановок пуст. Добавьте остановки в разделе «Остановки».');
+            } else if (!available.length) {
+                hint = l('Все остановки справочника уже добавлены в маршрут.');
+            } else {
+                hint = l('Выберите остановку в списке и нажмите «Привязать к маршруту». Доступно: ') + available.length;
+            }
+            me.stopsHint.update('<div class="pt-stops-hint-inner">' + Ext.String.htmlEncode(hint) + '</div>');
+        }
     },
 
     refreshModesTab: function () {

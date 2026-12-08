@@ -2091,3 +2091,36 @@
     color: var(--pt-primary) !important;
     font-weight: 600;
 }
+
+/* ==========================================================================
+   31. ВКЛАДКА «ОСТАНОВКИ» В МАРШРУТЕ
+   ========================================================================== */
+.pt-attach-wrap {
+    background: var(--pt-bg-alt);
+    border-bottom: 1px solid var(--pt-border);
+}
+
+.pt-attach-form .x-form-item-label-default {
+    font-weight: 600;
+}
+
+.pt-attach-form .x-btn {
+    margin-right: 8px;
+}
+
+.pt-stops-hint-inner {
+    color: var(--pt-text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 4px 2px 0;
+}
+
+.pt-stops-actions {
+    background: var(--pt-bg-alt) !important;
+    border-top: 1px solid var(--pt-border) !important;
+}
+
+.pt-version {
+    color: var(--pt-text-light) !important;
+    font-size: 11px !important;
+}
