@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.3.2',
+    version: '2.3.3',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -2949,6 +2949,10 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
             }
         });
 
+        me.vehCountText = Ext.create('Ext.toolbar.TextItem', {
+            cls: 'pt-veh-count', text: ''
+        });
+
         me.reportTab = Ext.create('Ext.panel.Panel', {
             layout: 'fit', border: false, title: l('Отчёт'),
             tbar: [
@@ -2965,6 +2969,11 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                     text: l('Отчёты PILOT'), iconCls: 'fa fa-table-list',
                     handler: function () { me.openReportsBrowser(); }
                 },
+                {
+                    text: l('Обновить объекты'), iconCls: 'fa fa-rotate',
+                    handler: function () { me.refreshVehicles(); }
+                },
+                me.vehCountText,
                 '->',
                 me.progressText,
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + (me.module.version || '') }
@@ -2982,7 +2991,35 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
     },
 
     refresh: function () {
-        this.refreshRoutes();
+        var me = this;
+        me.refreshRoutes();
+        me.updateVehicleCount();
+        // объекты могли не загрузиться при старте — пробуем ещё раз при открытии раздела
+        if (!(me.module.state.pilotVehicles || []).length) me.refreshVehicles(true);
+    },
+
+    updateVehicleCount: function () {
+        var me = this;
+        var n = (me.module.state.pilotVehicles || []).length;
+        if (me.vehCountText) {
+            me.vehCountText.setText(n ? (l('Объектов') + ': ' + n) : l('Объектов: 0'));
+        }
+    },
+
+    refreshVehicles: function (silent) {
+        var me = this;
+        if (!silent) me.vehCountText.setText(l('Загрузка объектов…'));
+        me.module.loadVehiclesFromPilot(function () {
+            me.updateVehicleCount();
+            if (!silent) {
+                var n = (me.module.state.pilotVehicles || []).length;
+                Ext.toast({
+                    html: n ? (l('Объектов загружено') + ': ' + n)
+                            : l('Объекты не найдены в дереве PILOT'),
+                    align: 't', timeout: 2500
+                });
+            }
+        });
     },
 
     // Браузер отчётов PILOT: поиск и пробный запуск
@@ -3037,6 +3074,11 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                         // объекты могут быть ещё не загружены — отчёт запускаем без veh_id
                         var veh = ((me.module.state.pilotVehicles || [])[0] || {}).id || '';
                         resultBox.update('<div class="pt-report-wait">' + l('Запрос отчёта…') + '</div>');
+                        if (!veh) {
+                            resultBox.update('<div class="pt-report-wait">' +
+                                l('Список объектов пуст — нажмите «Обновить объекты» в тулбаре и повторите') + '</div>');
+                            return;
+                        }
                         me.module.runPilotReport(sel[0].get('id'), dateIso, veh, function (status, text) {
                             resultBox.update(
                                 '<div class="pt-report-head">' + l('HTTP') + ' ' + status + ' · ' +
