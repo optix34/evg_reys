@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.2.3',
+    version: '2.2.4',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -1411,6 +1411,16 @@ Ext.define('Store.passenger_transit.Module', {
         var start = me.isoToTs(iso, true);
         var end = me.isoToTs(iso, false);
         var list = me.bleSourceCandidates(veh.id, start, end);
+        list.push({ label: 'reports:get_reports_list', url: '/ax/get_reports_list.php', params: {} });
+        list.push({ label: 'track_get', url: '/ax/track_get.php', params: { agent_id: veh.id, ts: start, te: end } });
+        list.push({
+            label: 'tracks_get_history', url: '/ax/tracks_get_history.php',
+            params: {
+                start: me.formatDdMm(me.isoToTs(iso, true) * 1000),
+                end: me.formatDdMm(me.isoToTs(iso, false) * 1000),
+                vehs: veh.id, weekdays: 1, weekend: 1, parkings: 1
+            }
+        });
         list.push({ label: 'tree', url: '/ax/tree.php', params: { vehs: 1, lat: 1, lon: 1, state: 1 } });
 
         var out = [];
@@ -1554,6 +1564,13 @@ Ext.define('Store.passenger_transit.Module', {
             });
         }
         step();
+    },
+
+    formatDdMm: function (ms) {
+        var d = new Date(ms);
+        var p = function (n) { return ('0' + n).slice(-2); };
+        return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' +
+               p(d.getHours()) + ':' + p(d.getMinutes());
     },
 
     isoToTs: function (iso, startOfDay) {
