@@ -6,6 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
+    version: '2.0.1',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -87,9 +88,14 @@ Ext.define('Store.passenger_transit.Module', {
             });
         }
 
-        me.initDb();
-        me.installLocalApi();
-        me.buildPanels();
+        try {
+            me.initDb();
+            me.buildPanels();
+        } catch (e) {
+            Ext.log('passenger_transit: init failed: ' + e.message);
+            Ext.Msg.alert(l('Ошибка инициализации'), Ext.String.htmlEncode(e.message || String(e)));
+            return;
+        }
         me.loadVehiclesFromPilot();
 
         setTimeout(function () {
