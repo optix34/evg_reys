@@ -175,13 +175,80 @@ Ext.define('Store.passenger_transit.Module', {
             try { db = Ext.decode(raw); } catch (e) { db = null; }
         }
         if (!db || typeof db !== 'object' || db.v !== 2) {
-            db = { v: 2, seq: { stop: 0, route: 0, mode: 0 }, stops: [], routes: [], facts: {} };
+            db = me.migrateV1() || { v: 2, seq: { stop: 0, route: 0, mode: 0 }, stops: [], routes: [], facts: {} };
         }
         db.stops = Ext.isArray(db.stops) ? db.stops : [];
         db.routes = Ext.isArray(db.routes) ? db.routes : [];
         db.facts = db.facts && typeof db.facts === 'object' ? db.facts : {};
         db.seq = db.seq || { stop: 0, route: 0, mode: 0 };
         me.db = db;
+        me.saveDb();
+    },
+
+    // Перенос данных из первой версии хранилища (v1), если новая ещё пуста
+    migrateV1: function () {
+        var raw = null;
+        try { raw = window.localStorage.getItem('passenger_transit_db_v1'); } catch (e) { return null; }
+        if (!raw) return null;
+        var old = null;
+        try { old = Ext.decode(raw); } catch (e) { return null; }
+        if (!old || !Ext.isArray(old.routes) || !old.routes.length) return null;
+
+        var db = { v: 2, seq: { stop: 0, route: 0, mode: 0 }, stops: [], routes: [], facts: {} };
+        var stopMap = {};
+        Ext.each(old.stopsCatalog || [], function (s) {
+            db.seq.stop++;
+            var ns = {
+                id: db.seq.stop, name: s.name || ('Остановка ' + db.seq.stop),
+                lat: parseFloat(s.lat) || 0, lon: parseFloat(s.lon) || 0,
+                radius: parseInt(s.radius, 10) || 100, minStop: '', maxStop: '',
+                transport: s.transport || 'Автобус'
+            };
+            db.stops.push(ns);
+            stopMap[String(s.id)] = ns.id;
+        });
+
+        Ext.each(old.routes, function (r) {
+            db.seq.route++;
+            db.seq.mode++;
+            var route = {
+                id: db.seq.route,
+                number: r.route_number || r.number || '',
+                name: r.name || '',
+                transport: r.transport || 'Автобус',
+                status: r.status === 'active' ? 'active' : 'project',
+                lengthForward: parseFloat(r.lengthForward) || 0,
+                lengthBackward: parseFloat(r.lengthBackward) || 0,
+                stops: [],
+                points: {
+                    forward: Ext.isArray(r.forward_points) ? r.forward_points : [],
+                    backward: Ext.isArray(r.backward_points) ? r.backward_points : []
+                },
+                modes: [],
+                vehicles: []
+            };
+            Ext.each(r.stops || [], function (rs) {
+                var newStopId = stopMap[String(rs.stopId)];
+                if (newStopId == null) return;
+                route.stops.push({
+                    stopId: newStopId,
+                    direction: rs.direction || 'forward',
+                    control: rs.control ? 1 : 0
+                });
+            });
+            Ext.each(old.vehicles || [], function (v) {
+                if (String(v.route_id) !== String(r.id)) return;
+                route.vehicles.push({ id: v.vehicle_id, number: v.vehicle_number });
+            });
+            route.modes.push({
+                id: db.seq.mode, days: [1, 2, 3, 4, 5], dateFrom: '', dateTo: '',
+                trips: 0, status: 'project'
+            });
+            db.routes.push(route);
+        });
+
+        Ext.log('passenger_transit: migrated ' + db.routes.length + ' routes from v1');
+        return db;
     },
 
     saveDb: function () {
