@@ -6,7 +6,7 @@
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
     extensionName: 'passenger_transit',
-    version: '2.3.1',
+    version: '2.3.2',
 
     // Внешний бэкенд оставлен для совместимости, но все запросы обслуживаются локально
     backendBaseUrl: 'https://saggy-return-aide.ngrok-free.dev',
@@ -1424,7 +1424,7 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         var d = String(dateIso).split('-');
         var ddmm = d[2] + '.' + d[1] + '.' + d[0];
-        var veh = vehId || ((me.state.pilotVehicles[0] || {}).id || '');
+        var veh = (vehId === null || vehId === undefined) ? ((me.state.pilotVehicles[0] || {}).id || '') : vehId;
         Ext.Ajax.request({
             url: '/ax/reports.php',
             method: 'POST',
@@ -1471,6 +1471,11 @@ Ext.define('Store.passenger_transit.Module', {
 
         var out = [];
         var i = 0;
+        out.push({
+            label: 'объекты (разобрано)',
+            info: 'загружено ТС: ' + ((me.state.pilotVehicles || []).length) +
+                  (veh ? ' · первый: ' + veh.number + ' (id ' + veh.id + ')' : '')
+        });
 
         function next() {
             if (i >= list.length) { callback(out, veh); return; }
@@ -3029,11 +3034,8 @@ Ext.define('Store.passenger_transit.view.BlePanel', {
                         var sel = grid.getSelectionModel().getSelection();
                         if (!sel.length) { Ext.Msg.alert(l('Внимание'), l('Выберите отчёт')); return; }
                         var dateIso = Ext.Date.format(me.dateField.getValue() || new Date(), 'Y-m-d');
+                        // объекты могут быть ещё не загружены — отчёт запускаем без veh_id
                         var veh = ((me.module.state.pilotVehicles || [])[0] || {}).id || '';
-                        if (!veh) {
-                            resultBox.update('<div class="pt-report-wait">' + l('В аккаунте нет объектов — отчёт нечего строить') + '</div>');
-                            return;
-                        }
                         resultBox.update('<div class="pt-report-wait">' + l('Запрос отчёта…') + '</div>');
                         me.module.runPilotReport(sel[0].get('id'), dateIso, veh, function (status, text) {
                             resultBox.update(
