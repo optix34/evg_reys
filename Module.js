@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.7.0',
+    version: '3.7.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -322,12 +322,14 @@ Ext.define('Store.passenger_transit.Module', {
             params: { vehs: 1, lat: 1, lon: 1, state: 1 },
             timeout: 30000,
             success: function (resp) {
+                var raw = resp.responseText || '';
                 var data = null;
-                try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
+                try { data = Ext.decode(raw); } catch (e) { data = null; }
+                me.treeRaw = raw;
                 me.vehicles = me.collectVehicles(data);
-                cb(me.vehicles);
+                cb(me.vehicles, raw);
             },
-            failure: function () { cb([]); }
+            failure: function (resp) { cb([], (resp && resp.responseText) || 'нет ответа'); }
         });
     },
 
@@ -357,9 +359,11 @@ Ext.define('Store.passenger_transit.Module', {
         var p = String(date).split('-');
         var ddmm = p[2] + '.' + p[1] + '.' + p[0];
 
-        me.loadVehicles(function (vehs) {
+        me.loadVehicles(function (vehs, raw) {
             if (!vehs.length) {
-                me.showTestResult(l('объекты не найдены'), 'дерево объектов вернуло 0 машин');
+                me.showTestResult(l('объекты не найдены'),
+                    'дерево объектов вернуло 0 машин.\n\nПервые 3500 символов ответа /ax/tree.php:\n\n' +
+                    String(raw || '').substring(0, 3500));
                 return;
             }
             var veh = vehs[0];
