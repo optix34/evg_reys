@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.11.0',
+    version: '3.11.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -809,6 +809,11 @@ Ext.define('Store.passenger_transit.Module', {
         var routes = conf.routes.map(function (r) {
             return { def: r, buses: [], trips: 0 };
         });
+        // маршруты с приоритетом (у Зенита: 400, 84, 10, …) — чтобы №84 не «уходил» в №83
+        var hasPrio = routes.some(function (r) { return !!r.def.prio; });
+        var ordered = routes.slice().sort(function (a, b) {
+            return (a.def.prio || 999) - (b.def.prio || 999);
+        });
 
         if (me.page) me.page.setLoading(l('Расчёт отчёта…'));
         me.reportInfo.update('');
@@ -873,10 +878,17 @@ Ext.define('Store.passenger_transit.Module', {
                     if (!visits || !visits.length) { failed++; next(); return; }
                     done++;
                     var best = null, bestTrips = 0;
-                    routes.forEach(function (r) {
-                        var c = me.countRoute(visits, r.def);
-                        if (c.trips > bestTrips) { bestTrips = c.trips; best = { r: r, c: c }; }
-                    });
+                    if (hasPrio) {
+                        for (var oi = 0; oi < ordered.length; oi++) {
+                            var oc = me.countRoute(visits, ordered[oi].def);
+                            if (oc.trips > 0) { best = { r: ordered[oi], c: oc }; bestTrips = oc.trips; break; }
+                        }
+                    } else {
+                        routes.forEach(function (r) {
+                            var c = me.countRoute(visits, r.def);
+                            if (c.trips > bestTrips) { bestTrips = c.trips; best = { r: r, c: c }; }
+                        });
+                    }
                     if (best && bestTrips > 0) {
                         best.r.buses.push({
                             plate: veh.name, trips: best.c.trips, a2b: best.c.a2b, b2a: best.c.b2a,
