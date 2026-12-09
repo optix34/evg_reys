@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.10.0',
+    version: '3.10.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -891,29 +891,169 @@ Ext.define('Store.passenger_transit.Module', {
         });
     },
 
-    // Выгрузка текущего отчёта в Excel (.xls, три листа)
+    // ------------------------------------------------------------------
+    // Excel (.xlsx) без внешних библиотек
+    // ------------------------------------------------------------------
+    _crc32: function (bytes) {
+        var table = this._crcTable;
+        if (!table) {
+            table = this._crcTable = [];
+            for (var n = 0; n < 256; n++) {
+                var c = n;
+                for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+                table[n] = c >>> 0;
+            }
+        }
+        var crc = 0xFFFFFFFF;
+        for (var i = 0; i < bytes.length; i++) {
+            crc = (crc >>> 8) ^ table[(crc ^ bytes[i]) & 0xFF];
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+    },
+
+    _zip: function (files) {
+        var me = this;
+        var enc = new TextEncoder();
+        var parts = [], central = [], offset = 0;
+
+        function u16(v) { return [v & 0xFF, (v >>> 8) & 0xFF]; }
+        function u32(v) { return [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]; }
+
+        files.forEach(function (f) {
+            var nameBytes = enc.encode(f.name);
+            var data = f.data instanceof Uint8Array ? f.data : enc.encode(f.data);
+            var crc = me._crc32(data);
+            var local = [0x50, 0x4B, 0x03, 0x04]
+                .concat(u16(20), u16(0), u16(0), u16(0), u16(0))
+                .concat(u32(crc), u32(data.length), u32(data.length))
+                .concat(u16(nameBytes.length), u16(0))
+                .concat(Array.prototype.slice.call(nameBytes));
+            parts.push(new Uint8Array(local), data);
+
+            var cd = [0x50, 0x4B, 0x01, 0x02]
+                .concat(u16(20), u16(20), u16(0), u16(0), u16(0), u16(0))
+                .concat(u32(crc), u32(data.length), u32(data.length))
+                .concat(u16(nameBytes.length), u16(0), u16(0), u16(0), u16(0))
+                .concat(u32(0), u32(offset))
+                .concat(Array.prototype.slice.call(nameBytes));
+            central.push(new Uint8Array(cd));
+            offset += local.length + data.length;
+        });
+
+        var cdSize = central.reduce(function (s, a) { return s + a.length; }, 0);
+        var end = [0x50, 0x4B, 0x05, 0x06]
+            .concat(u16(0), u16(0), u16(files.length), u16(files.length))
+            .concat(u32(cdSize), u32(offset), u16(0));
+
+        var total = offset + cdSize + end.length;
+        var out = new Uint8Array(total);
+        var pos = 0;
+        parts.concat(central).forEach(function (a) { out.set(a, pos); pos += a.length; });
+        out.set(new Uint8Array(end), pos);
+        return out;
+    },
+
+    _xmlEsc: function (s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    },
+
+    _colName: function (i) {
+        var s = '';
+        while (i >= 0) { s = String.fromCharCode(65 + (i % 26)) + s; i = Math.floor(i / 26) - 1; }
+        return s;
+    },
+
+    _sheetXml: function (rows) {
+        var me = this;
+        var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+        rows.forEach(function (row, r) {
+            xml += '<row r="' + (r + 1) + '">';
+            row.forEach(function (val, c) {
+                var ref = me._colName(c) + (r + 1);
+                if (val === null || val === undefined || val === '') return;
+                if (typeof val === 'number' && isFinite(val)) {
+                    xml += '<c r="' + ref + '"><v>' + val + '</v></c>';
+                } else {
+                    xml += '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' +
+                        me._xmlEsc(val) + '</t></is></c>';
+                }
+            });
+            xml += '</row>';
+        });
+        return xml + '</sheetData></worksheet>';
+    },
+
+    _buildXlsx: function (sheets) {
+        var me = this;
+        var sheetXml = sheets.map(function (s) { return me._sheetXml(s.rows); });
+        var n = sheets.length;
+
+        var contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+        for (var i = 0; i < n; i++) {
+            contentTypes += '<Override PartName="/xl/worksheets/sheet' + (i + 1) +
+                '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+        }
+        contentTypes += '</Types>';
+
+        var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+            '</Relationships>';
+
+        var wbSheets = '', wbRels = '';
+        sheets.forEach(function (s, i) {
+            wbSheets += '<sheet name="' + me._xmlEsc(s.name) + '" sheetId="' + (i + 1) +
+                '" r:id="rId' + (i + 1) + '"/>';
+            wbRels += '<Relationship Id="rId' + (i + 1) +
+                '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' +
+                (i + 1) + '.xml"/>';
+        });
+
+        var workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+            wbSheets + '</sheets></workbook>';
+
+        var wbRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            wbRels + '</Relationships>';
+
+        var files = [
+            { name: '[Content_Types].xml', data: contentTypes },
+            { name: '_rels/.rels', data: rels },
+            { name: 'xl/workbook.xml', data: workbook },
+            { name: 'xl/_rels/workbook.xml.rels', data: wbRelsXml }
+        ];
+        sheetXml.forEach(function (x, i) {
+            files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: x });
+        });
+        return me._zip(files);
+    },
+
+    // Выгрузка текущего отчёта в Excel
     exportExcel: function () {
         var me = this;
         var rep = me.report;
         if (!rep) { Ext.Msg.alert(l('Нет данных'), l('Сначала постройте отчёт кнопкой «Построить»')); return; }
 
-        var esc = function (v) { return Ext.String.htmlEncode(v == null ? '' : String(v)); };
-        function table(headers, rows) {
-            var h = '<table border="1"><tr>' + headers.map(function (x) {
-                return '<th style="background:#1F4E79;color:#fff">' + esc(x) + '</th>';
-            }).join('') + '</tr>';
-            rows.forEach(function (r) {
-                h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
-            });
-            return h + '</table>';
-        }
+        var sumRows = [[l('Маршрут'), l('Конечная 1'), l('Конечная 2'), l('Бортов'), l('Рейсов'),
+                        l('План'), l('Отклонение'), l('Выполнение, %')]];
+        var busRows = [[l('Маршрут'), l('Гос. номер'), l('Рейсов'), l('К1 → К2'), l('К2 → К1'), l('Период')]];
+        var legRows = [[l('Маршрут'), l('Гос. номер'), l('Откуда'), l('Куда'),
+                        l('Отправление'), l('Прибытие'), l('В пути, мин')]];
 
-        var sumRows = [], busRows = [], legRows = [];
         var tB = 0, tT = 0, tP = 0;
         Ext.each(rep.routes || [], function (r) {
             var plan = r.plan || 0;
-            sumRows.push([r.route, r.t1 + ' — ' + r.t2, r.buses, r.trips, plan, r.trips - plan,
-                plan ? (Math.round(r.trips * 1000 / plan) / 10) + ' %' : '']);
+            sumRows.push([r.route, r.t1, r.t2, r.buses, r.trips, plan, r.trips - plan,
+                plan ? Math.round(r.trips * 1000 / plan) / 10 : '']);
             tB += r.buses; tT += r.trips; tP += plan;
             Ext.each(r.details || [], function (b) {
                 busRows.push([r.route, b.plate, b.trips, b.a2b, b.b2a, b.period]);
@@ -925,31 +1065,20 @@ Ext.define('Store.passenger_transit.Module', {
                 });
             });
         });
-        sumRows.push(['ИТОГО', '', tB, tT, tP, tT - tP,
-            tP ? (Math.round(tT * 1000 / tP) / 10) + ' %' : '']);
-
-        var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-            'xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">' +
-            '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
-            '<x:ExcelWorksheet><x:Name>Свод</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
-            '<x:ExcelWorksheet><x:Name>Автобусы</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
-            '<x:ExcelWorksheet><x:Name>Рейсы</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
-            '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
-            '<style>td,th{mso-number-format:"\\@";font-family:Arial;font-size:10pt}</style>' +
-            '</head><body>';
-        html += '<h3>' + esc(rep.client) + ' · ' + esc(rep.date) + '</h3>';
-        html += table([l('Маршрут'), l('Конечные'), l('Бортов'), l('Рейсов'), l('План'), l('Отклонение'), l('Выполнение')], sumRows);
-        html += '<br style="page-break-before:always">';
-        html += table([l('Маршрут'), l('Гос. номер'), l('Рейсов'), l('К1 → К2'), l('К2 → К1'), l('Период')], busRows);
-        html += '<br style="page-break-before:always">';
-        html += table([l('Маршрут'), l('Гос. номер'), l('Откуда'), l('Куда'), l('Отправление'), l('Прибытие'), l('В пути, мин')], legRows);
-        html += '</body></html>';
+        sumRows.push([l('ИТОГО'), '', '', tB, tT, tP, tT - tP,
+            tP ? Math.round(tT * 1000 / tP) / 10 : '']);
 
         try {
-            var blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+            var data = me._buildXlsx([
+                { name: l('Свод'), rows: sumRows },
+                { name: l('Автобусы'), rows: busRows },
+                { name: l('Рейсы'), rows: legRows }
+            ]);
+            var blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
             var a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = 'BLE-' + (rep.client || 'report').replace(/[^\wА-Яа-яЁё-]+/g, '_') + '-' + rep.date + '.xls';
+            a.download = 'BLE-' + String(rep.client || 'report').replace(/[^\wА-Яа-яЁё-]+/g, '_') +
+                '-' + rep.date + '.xlsx';
             document.body.appendChild(a);
             a.click();
             setTimeout(function () { document.body.removeChild(a); }, 1000);
