@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.9.0',
+    version: '3.9.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -499,6 +499,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.accountId = String(id);
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
         me.updateStatus();
+        me.renderRoutesBase();
         if (me.pageVisible()) me.loadReport();
     },
 
@@ -534,6 +535,7 @@ Ext.define('Store.passenger_transit.Module', {
             return;
         }
         me.overlayEl.show();
+        me.renderRoutesBase();
         if (!me.accountId) { me.pendingOpen = true; me.detectClient(); return; }
         me.loadReport();
     },
@@ -899,6 +901,26 @@ Ext.define('Store.passenger_transit.Module', {
         return hh + ':' + mm;
     },
 
+    // Справочник маршрутов клиента — показываем всегда, даже без данных за дату
+    renderRoutesBase: function () {
+        var me = this;
+        var conf = me.clientConfig();
+        if (!conf || !me.routesStore) return;
+        var rows = conf.routes.map(function (r) {
+            return {
+                route: r.n,
+                terminals: r.t1.name + ' — ' + r.t2.name,
+                buses: null,
+                trips: null,
+                plan: r.plan || 0,
+                diff: null,
+                pct: null
+            };
+        });
+        rows.sort(function (a, b) { return String(a.route).localeCompare(String(b.route)); });
+        me.routesStore.loadData(rows);
+    },
+
     ensurePage: function () {
         var me = this;
         if (me.page) return;
@@ -1015,16 +1037,11 @@ Ext.define('Store.passenger_transit.Module', {
             layout: 'border', border: false, cls: 'pt3-report-page',
             tbar: [
                 me.winDate,
-                { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary', handler: function () { me.computeLive(); } },
+                { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build', handler: function () { me.computeLive(); } },
                 '-',
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
-                {
-                    text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
-                    handler: function () { me.testSource(); }
-                },
-                { text: l('К карте'), iconCls: 'fa fa-map', handler: function () { me.hideReport(); } },
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
             items: [
@@ -1064,7 +1081,7 @@ Ext.define('Store.passenger_transit.Module', {
         d.setDate(d.getDate() + days);
         if (me.winDate) me.winDate.setValue(d);
         if (me.dateField) me.dateField.setValue(d);
-        if (!me.pageVisible()) me.loadReport();
+        me.renderRoutesBase();
     },
 
     loadReport: function () {

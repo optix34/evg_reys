@@ -2494,3 +2494,26 @@
     border-top: 2px solid #94a8d0 !important;
     font-weight: 700 !important;
 }
+
+/* Фирменная кнопка «Построить» */
+.pt3-btn-build {
+    background: #1673c1 !important;
+    background-image: none !important;
+    border-color: #125e9e !important;
+    border-radius: 3px !important;
+}
+
+.pt3-btn-build .x-btn-inner,
+.pt3-btn-build .x-btn-inner-default-small {
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+.pt3-btn-build .x-btn-icon-el,
+.pt3-btn-build .x-btn-icon-el-default-small {
+    color: #ffffff !important;
+}
+
+.pt3-btn-build.x-btn-over {
+    background: #125e9e !important;
+}
