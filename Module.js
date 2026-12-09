@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.9.3',
+    version: '3.9.4',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -337,7 +337,8 @@ Ext.define('Store.passenger_transit.Module', {
                     me.accountId = String(v);
                     me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + v);
                     me.updateStatus();
-                    if (me.pageVisible()) me.loadReport();
+                    me.renderRoutesBase();
+                    if (me.pageVisible()) me.clearReport();
                 }
             }
         });
@@ -500,7 +501,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
         me.updateStatus();
         me.renderRoutesBase();
-        if (me.pageVisible()) me.loadReport();
+        if (me.pageVisible()) me.clearReport();
     },
 
     setUnknownClient: function (why) {
@@ -536,8 +537,8 @@ Ext.define('Store.passenger_transit.Module', {
         }
         me.overlayEl.show();
         me.renderRoutesBase();
-        if (!me.accountId) { me.pendingOpen = true; me.detectClient(); return; }
-        me.loadReport();
+        me.clearReport();
+        if (!me.accountId) { me.pendingOpen = true; me.detectClient(); }
     },
 
     hideReport: function () {
@@ -902,6 +903,22 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     // Справочник маршрутов клиента — показываем всегда, даже без данных за дату
+    // Пустое состояние: только справочник маршрутов, данные — после «Построить»
+    clearReport: function () {
+        var me = this;
+        if (!me.page) return;
+        me.summaryStore.loadData([]);
+        me.detailStore.loadData([]);
+        me.legsStore.loadData([]);
+        me.report = null;
+        me.selectedRoute = null;
+        me.reportTitle.update('<div class=pt3-report-title>' +
+            Ext.String.htmlEncode(me.clientName || '') + ' · ' + me.dateIso() + '</div>');
+        me.reportInfo.update('');
+        me.detailGrid.setTitle(l('Автобусы'));
+        me.legsGrid.setTitle(l('Рейсы'));
+    },
+
     renderRoutesBase: function () {
         var me = this;
         var conf = me.clientConfig();
@@ -925,7 +942,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.winDate = Ext.create('Ext.form.field.Date', {
             hideLabel: true, width: 150, format: 'Y-m-d',
             value: me.dateField.getValue() || new Date(),
-            listeners: { change: function () { if (me.pageVisible()) me.loadReport(); } }
+            listeners: { change: function () { if (me.pageVisible()) { me.clearReport(); me.renderRoutesBase(); } } }
         });
 
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
@@ -1079,6 +1096,7 @@ Ext.define('Store.passenger_transit.Module', {
         if (me.winDate) me.winDate.setValue(d);
         if (me.dateField) me.dateField.setValue(d);
         me.renderRoutesBase();
+        me.clearReport();
     },
 
     loadReport: function () {
