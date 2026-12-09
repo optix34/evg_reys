@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.6.2',
+    version: '3.7.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -311,6 +311,100 @@ Ext.define('Store.passenger_transit.Module', {
         return true;
     },
 
+    // ------------------------------------------------------------------
+    // Проверка источника: отчёт PILOT №172 по первому объекту
+    // ------------------------------------------------------------------
+    loadVehicles: function (cb) {
+        var me = this;
+        if (me.vehicles && me.vehicles.length) { cb(me.vehicles); return; }
+        Ext.Ajax.request({
+            url: '/ax/tree.php',
+            params: { vehs: 1, lat: 1, lon: 1, state: 1 },
+            timeout: 30000,
+            success: function (resp) {
+                var data = null;
+                try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
+                me.vehicles = me.collectVehicles(data);
+                cb(me.vehicles);
+            },
+            failure: function () { cb([]); }
+        });
+    },
+
+    collectVehicles: function (data) {
+        var out = [];
+        function walk(node) {
+            if (!node) return;
+            if (Ext.isArray(node)) { Ext.each(node, walk); return; }
+            if (typeof node !== 'object') return;
+            var id = node.id;
+            var icon = String(node.iconCls || '');
+            var isFolder = (typeof id === 'string' && /^f\d+$/i.test(id)) ||
+                           icon.toLowerCase().indexOf('folder') >= 0;
+            var num = parseInt(id, 10);
+            if (id != null && id !== '' && !isFolder && !isNaN(num)) {
+                out.push({ id: num, name: node.name || String(id) });
+            }
+            if (Ext.isArray(node.children)) Ext.each(node.children, walk);
+        }
+        walk(data);
+        return out;
+    },
+
+    testSource: function () {
+        var me = this;
+        var date = me.dateIso();
+        var p = String(date).split('-');
+        var ddmm = p[2] + '.' + p[1] + '.' + p[0];
+
+        me.loadVehicles(function (vehs) {
+            if (!vehs.length) {
+                me.showTestResult(l('объекты не найдены'), 'дерево объектов вернуло 0 машин');
+                return;
+            }
+            var veh = vehs[0];
+            me.showTestResult(l('запрос отчёта 172…'),
+                'объект: ' + veh.name + ' (id ' + veh.id + ')\nдата: ' + date + '\nобъектов найдено: ' + vehs.length);
+            Ext.Ajax.request({
+                url: '/ax/reports.php',
+                method: 'POST',
+                timeout: 120000,
+                params: {
+                    cont_time: 120, type: 1, group: 1,
+                    start_date: ddmm, stop_date: ddmm,
+                    start_time: '00:00', stop_time: '23:59',
+                    veh_id: veh.id, lang: 'ru', report_type: 172,
+                    explode: 1, drivers_id: ''
+                },
+                success: function (resp) {
+                    var text = resp.responseText || '';
+                    me.showTestResult('HTTP ' + resp.status + ' · ' + text.length + ' симв.',
+                        text.substring(0, 4000));
+                },
+                failure: function (resp) {
+                    var text = '';
+                    try { text = resp && resp.responseText ? resp.responseText : ''; } catch (e) { text = ''; }
+                    me.showTestResult('HTTP ' + (resp && resp.status ? resp.status : '?'), text.substring(0, 4000));
+                }
+            });
+        });
+    },
+
+    showTestResult: function (title, body) {
+        var me = this;
+        if (me._testWin) me._testWin.close();
+        me._testWin = Ext.create('Ext.window.Window', {
+            title: l('Проверка источника') + ' — ' + title,
+            width: 920, height: 560, modal: false, layout: 'fit',
+            items: [{
+                xtype: 'component', autoScroll: true, style: 'background:#0f172a;color:#e2e8f0;padding:10px',
+                html: '<pre style=white-space:pre-wrap;word-break:break-all;font-size:11px;margin:0>' +
+                      Ext.String.htmlEncode(body) + '</pre>'
+            }],
+            buttons: [{ text: l('Закрыть'), handler: function () { me._testWin.close(); } }]
+        }).show();
+    },
+
     ensurePage: function () {
         var me = this;
         if (me.page) return;
@@ -427,6 +521,10 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
+                {
+                    text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
+                    handler: function () { me.testSource(); }
+                },
                 { text: l('К карте'), iconCls: 'fa fa-map', handler: function () { me.hideReport(); } },
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
