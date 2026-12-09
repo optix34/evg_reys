@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.9.1',
+    version: '3.9.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -910,11 +910,8 @@ Ext.define('Store.passenger_transit.Module', {
             return {
                 route: r.n,
                 terminals: r.t1.name + ' — ' + r.t2.name,
-                buses: null,
-                trips: null,
-                plan: r.plan || 0,
-                diff: null,
-                pct: null
+                tag1: r.t1.tag,
+                tag2: r.t2.tag
             };
         });
         rows.sort(function (a, b) { return String(a.route).localeCompare(String(b.route)); });
@@ -935,7 +932,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
         me.routesStore = Ext.create('Ext.data.Store', {
-            fields: ['route', 'terminals', 'buses', 'trips', 'plan', 'diff', 'pct'], data: []
+            fields: ['route', 'terminals', 'tag1', 'tag2'], data: []
         });
         me.summaryStore = Ext.create('Ext.data.Store', {
             fields: ['route', 'terminals', 'buses', 'trips', 'plan', 'diff', 'pct'], data: []
@@ -953,8 +950,8 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('№'), dataIndex: 'route', width: 55 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
                   renderer: function (v) { return Ext.String.htmlEncode(v); } },
-                { text: l('План'), dataIndex: 'plan', width: 55, align: 'center' },
-                { text: l('Факт'), dataIndex: 'trips', width: 55, align: 'center' }
+                { text: l('Метка 1'), dataIndex: 'tag1', width: 70, align: 'center' },
+                { text: l('Метка 2'), dataIndex: 'tag2', width: 70, align: 'center' }
             ],
             listeners: {
                 selectionchange: function (sel, recs) {
@@ -1091,7 +1088,6 @@ Ext.define('Store.passenger_transit.Module', {
         me.reportTitle.update('<div class="pt3-report-title">' +
             Ext.String.htmlEncode(me.clientName || '') + ' · ' + date + '</div>');
         me.summaryStore.loadData([]);
-        me.routesStore.loadData([]);
         me.detailStore.loadData([]);
         me.legsStore.loadData([]);
         me.reportInfo.update('<div class="pt3-status-inner">' + l('Загрузка отчёта…') + '</div>');
@@ -1105,8 +1101,9 @@ Ext.define('Store.passenger_transit.Module', {
 
         function tryNext(lastError) {
             if (idx >= paths.length) {
-                // отчёт за дату не сформирован — просто пустые таблицы, без диагностики
+                // отчёт за дату не сформирован — пустые таблицы, справочник маршрутов остаётся
                 me.reportInfo.update('');
+                me.renderRoutesBase();
                 return;
             }
             var url = paths[idx++];
@@ -1152,8 +1149,6 @@ Ext.define('Store.passenger_transit.Module', {
             });
             tB += r.buses; tT += r.trips; tP += plan;
         });
-
-        me.routesStore.loadData(rows);
 
         var totalRow = {
             route: l('ИТОГО'), terminals: '',
