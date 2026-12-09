@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.10.1',
+    version: '3.11.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -965,19 +965,90 @@ Ext.define('Store.passenger_transit.Module', {
         return s;
     },
 
-    _sheetXml: function (rows) {
+    _stylesXml: function () {
+        var fonts = '<fonts count="5">' +
+            '<font><sz val="10"/><color theme="1"/><name val="Calibri"/></font>' +
+            '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>' +
+            '<font><b/><sz val="10"/><color theme="1"/><name val="Calibri"/></font>' +
+            '<font><b/><sz val="10"/><color rgb="FF15803D"/><name val="Calibri"/></font>' +
+            '<font><b/><sz val="10"/><color rgb="FFB91C1C"/><name val="Calibri"/></font>' +
+            '</fonts>';
+        var fills = '<fills count="4">' +
+            '<fill><patternFill patternType="none"/></fill>' +
+            '<fill><patternFill patternType="gray125"/></fill>' +
+            '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>' +
+            '<fill><patternFill patternType="solid"><fgColor rgb="FFD9E2F3"/><bgColor indexed="64"/></patternFill></fill>' +
+            '</fills>';
+        var borders = '<borders count="2">' +
+            '<border><left/><right/><top/><bottom/><diagonal/></border>' +
+            '<border>' +
+            '<left style="thin"><color rgb="FFBFC9D9"/></left>' +
+            '<right style="thin"><color rgb="FFBFC9D9"/></right>' +
+            '<top style="thin"><color rgb="FFBFC9D9"/></top>' +
+            '<bottom style="thin"><color rgb="FFBFC9D9"/></bottom>' +
+            '<diagonal/></border></borders>';
+
+        function xf(numFmt, font, fill, align, applyNum) {
+            return '<xf numFmtId="' + numFmt + '" fontId="' + font + '" fillId="' + fill + '" borderId="1" xfId="0"' +
+                (applyNum ? ' applyNumberFormat="1"' : '') +
+                ' applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">' +
+                '<alignment horizontal="' + align + '" vertical="center" wrapText="1"/></xf>';
+        }
+
+        var cellXfs = '<cellXfs count="10">' +
+            '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+            xf(0, 1, 2, 'center') +      // 1 шапка
+            xf(0, 0, 0, 'left') +        // 2 текст
+            xf(0, 0, 0, 'right') +       // 3 число
+            xf(0, 2, 3, 'left') +        // 4 итог текст
+            xf(0, 2, 3, 'right') +       // 5 итог число
+            xf(0, 3, 0, 'right') +       // 6 зелёное число
+            xf(0, 4, 0, 'right') +       // 7 красное число
+            xf(164, 3, 0, 'right') +     // 8 зелёный процент
+            xf(164, 4, 0, 'right') +     // 9 красный процент
+            '</cellXfs>';
+
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+            '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.0&quot;%&quot;"/></numFmts>' +
+            fonts + fills + borders +
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+            cellXfs +
+            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+            '</styleSheet>';
+    },
+
+    _sheetXml: function (rows, styles, widths) {
         var me = this;
         var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+            '<sheetViews><sheetView workbookViewId="0">' +
+            '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
+            '</sheetView></sheetViews>';
+
+        if (widths && widths.length) {
+            xml += '<cols>';
+            widths.forEach(function (w, i) {
+                xml += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
+            });
+            xml += '</cols>';
+        }
+
+        xml += '<sheetData>';
         rows.forEach(function (row, r) {
-            xml += '<row r="' + (r + 1) + '">';
+            xml += '<row r="' + (r + 1) + '"' + (r === 0 ? ' ht="30" customHeight="1"' : '') + '>';
             row.forEach(function (val, c) {
                 var ref = me._colName(c) + (r + 1);
-                if (val === null || val === undefined || val === '') return;
+                var st = (styles && styles[r] && styles[r][c] != null) ? styles[r][c] : 0;
+                var sAttr = st ? ' s="' + st + '"' : '';
+                if (val === null || val === undefined || val === '') {
+                    if (st) xml += '<c r="' + ref + '"' + sAttr + '/>';
+                    return;
+                }
                 if (typeof val === 'number' && isFinite(val)) {
-                    xml += '<c r="' + ref + '"><v>' + val + '</v></c>';
+                    xml += '<c r="' + ref + '"' + sAttr + '><v>' + val + '</v></c>';
                 } else {
-                    xml += '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' +
+                    xml += '<c r="' + ref + '"' + sAttr + ' t="inlineStr"><is><t xml:space="preserve">' +
                         me._xmlEsc(val) + '</t></is></c>';
                 }
             });
@@ -988,14 +1059,15 @@ Ext.define('Store.passenger_transit.Module', {
 
     _buildXlsx: function (sheets) {
         var me = this;
-        var sheetXml = sheets.map(function (s) { return me._sheetXml(s.rows); });
+        var sheetXml = sheets.map(function (s) { return me._sheetXml(s.rows, s.styles, s.cols); });
         var n = sheets.length;
 
         var contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
             '<Default Extension="xml" ContentType="application/xml"/>' +
-            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
         for (var i = 0; i < n; i++) {
             contentTypes += '<Override PartName="/xl/worksheets/sheet' + (i + 1) +
                 '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
@@ -1015,6 +1087,7 @@ Ext.define('Store.passenger_transit.Module', {
                 '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' +
                 (i + 1) + '.xml"/>';
         });
+        wbRels += '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>';
 
         var workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
             '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
@@ -1029,7 +1102,8 @@ Ext.define('Store.passenger_transit.Module', {
             { name: '[Content_Types].xml', data: contentTypes },
             { name: '_rels/.rels', data: rels },
             { name: 'xl/workbook.xml', data: workbook },
-            { name: 'xl/_rels/workbook.xml.rels', data: wbRelsXml }
+            { name: 'xl/_rels/workbook.xml.rels', data: wbRelsXml },
+            { name: 'xl/styles.xml', data: me._stylesXml() }
         ];
         sheetXml.forEach(function (x, i) {
             files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: x });
@@ -1037,7 +1111,7 @@ Ext.define('Store.passenger_transit.Module', {
         return me._zip(files);
     },
 
-    // Выгрузка текущего отчёта в Excel
+    // Выгрузка текущего отчёта в Excel (оформленный .xlsx)
     exportExcel: function () {
         var me = this;
         var rep = me.report;
@@ -1045,34 +1119,47 @@ Ext.define('Store.passenger_transit.Module', {
 
         var sumRows = [[l('Маршрут'), l('Конечная 1'), l('Конечная 2'), l('Бортов'), l('Рейсов'),
                         l('План'), l('Отклонение'), l('Выполнение, %')]];
+        var sumStyles = [[1, 1, 1, 1, 1, 1, 1, 1]];
+
         var busRows = [[l('Маршрут'), l('Гос. номер'), l('Рейсов'), l('К1 → К2'), l('К2 → К1'), l('Период')]];
+        var busStyles = [[1, 1, 1, 1, 1, 1]];
+
         var legRows = [[l('Маршрут'), l('Гос. номер'), l('Откуда'), l('Куда'),
                         l('Отправление'), l('Прибытие'), l('В пути, мин')]];
+        var legStyles = [[1, 1, 1, 1, 1, 1, 1]];
 
         var tB = 0, tT = 0, tP = 0;
+
         Ext.each(rep.routes || [], function (r) {
             var plan = r.plan || 0;
-            sumRows.push([r.route, r.t1, r.t2, r.buses, r.trips, plan, r.trips - plan,
-                plan ? Math.round(r.trips * 1000 / plan) / 10 : '']);
+            var pct = plan ? Math.round(r.trips * 1000 / plan) / 10 : '';
+            sumRows.push([r.route, r.t1, r.t2, r.buses, r.trips, plan, r.trips - plan, pct]);
+            sumStyles.push([2, 2, 2, 3, 3, 3, (r.trips - plan) >= 0 ? 6 : 7, (pct === '' ? 3 : (pct >= 100 ? 8 : 9))]);
+
             tB += r.buses; tT += r.trips; tP += plan;
+
             Ext.each(r.details || [], function (b) {
                 busRows.push([r.route, b.plate, b.trips, b.a2b, b.b2a, b.period]);
+                busStyles.push([2, 2, 3, 3, 3, 2]);
                 Ext.each(b.legs || [], function (leg) {
                     legRows.push([r.route, b.plate,
                         leg[0] === 'A' ? r.t1 : r.t2,
                         leg[0] === 'A' ? r.t2 : r.t1,
                         leg[1], leg[2], me.minutesBetween(leg[1], leg[2])]);
+                    legStyles.push([2, 2, 2, 2, 2, 2, 3]);
                 });
             });
         });
-        sumRows.push([l('ИТОГО'), '', '', tB, tT, tP, tT - tP,
-            tP ? Math.round(tT * 1000 / tP) / 10 : '']);
+
+        var totalPct = tP ? Math.round(tT * 1000 / tP) / 10 : '';
+        sumRows.push([l('ИТОГО'), '', '', tB, tT, tP, tT - tP, totalPct]);
+        sumStyles.push([4, 4, 4, 5, 5, 5, (tT - tP) >= 0 ? 6 : 7, (totalPct === '' ? 5 : (totalPct >= 100 ? 8 : 9))]);
 
         try {
             var data = me._buildXlsx([
-                { name: l('Свод'), rows: sumRows },
-                { name: l('Автобусы'), rows: busRows },
-                { name: l('Рейсы'), rows: legRows }
+                { name: l('Свод'), rows: sumRows, styles: sumStyles, cols: [16, 34, 34, 9, 9, 9, 12, 13] },
+                { name: l('Автобусы'), rows: busRows, styles: busStyles, cols: [16, 14, 9, 10, 10, 16] },
+                { name: l('Рейсы'), rows: legRows, styles: legStyles, cols: [16, 14, 34, 34, 12, 11, 12] }
             ]);
             var blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
             var a = document.createElement('a');
