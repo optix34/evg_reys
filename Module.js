@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.7.4',
+    version: '3.7.5',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -350,102 +350,68 @@ Ext.define('Store.passenger_transit.Module', {
         var date = me.dateIso();
         var p = String(date).split('-');
         var ddmm = p[2] + '.' + p[1] + '.' + p[0];
-        var startTs = Math.floor(new Date(p[0], parseInt(p[1], 10) - 1, parseInt(p[2], 10), 0, 0, 0).getTime() / 1000);
-        var endTs = startTs + 86399;
         var log = [];
         var veh = null;
 
-        function finish(title) {
-            me.showTestResult(title || l('результаты проверки'), log.join('\n\n'));
+        // отчёты-кандидаты: визиты остановок, спец. датчики, рейсы
+        var IDS = [108, 15, 121, 120, 175, 46, 1, 232];
+        var names = {};
+
+        function finish() {
+            me.showTestResult(l('кандидаты: ') + IDS.length, log.join('\n\n'));
         }
 
-        function stepReports() {
+        function runNext(idx) {
+            if (idx >= IDS.length) { finish(); return; }
+            var rid = IDS[idx];
+            Ext.Ajax.request({
+                url: '/ax/reports.php',
+                method: 'POST',
+                timeout: 120000,
+                params: {
+                    cont_time: 120, type: 1, group: 1,
+                    start_date: ddmm, stop_date: ddmm,
+                    start_time: '00:00', stop_time: '23:59',
+                    veh_id: veh.id, lang: 'ru', report_type: rid,
+                    explode: 1, drivers_id: ''
+                },
+                success: function (resp) {
+                    var t = resp.responseText || '';
+                    var size = t.length;
+                    var mark = '';
+                    if (t.indexOf('Coming soon') >= 0) mark = ' [заглушка]';
+                    else if (t.indexOf('"data":[]') >= 0 || t.indexOf('"data": []') >= 0) mark = ' [пусто]';
+                    log.push('==== ' + rid + ' «' + (names[rid] || '') + '» · HTTP ' + resp.status +
+                        ' · ' + size + ' симв.' + mark + '\n' + t.substring(0, 600));
+                    runNext(idx + 1);
+                },
+                failure: function (resp) {
+                    log.push('==== ' + rid + ' · HTTP ' + (resp && resp.status ? resp.status : '?'));
+                    runNext(idx + 1);
+                }
+            });
+        }
+
+        me.showTestResult(l('проверяю…'), 'запрашиваю 8 отчётов по ' + date + '…');
+
+        me.loadVehicles(function (vehs, raw) {
+            if (!vehs.length) { me.showTestResult(l('объекты не найдены'), String(raw || '').substring(0, 3000)); return; }
+            veh = vehs[0];
+            log.push('объектов: ' + vehs.length + ', тест на ' + veh.name + ' (id ' + veh.id + '), дата ' + date);
+
             Ext.Ajax.request({
                 url: '/ax/get_reports_list.php',
                 timeout: 30000,
                 success: function (resp) {
                     var list = null;
                     try { list = Ext.decode(resp.responseText); } catch (e) { list = null; }
-                    if (!Ext.isArray(list)) { log.push('==== список отчётов\nне удалось получить'); finish(); return; }
-
-                    var words = ['trip', 'stop', 'point', 'park', 'route', 'track', 'visit', 'sensor', 'движен', 'стоян', 'останов', 'рейс'];
-                    var cand = [];
-                    Ext.each(list, function (r) {
-                        var n = String(r.name || '').toLowerCase();
-                        for (var i = 0; i < words.length; i++) {
-                            if (n.indexOf(words[i]) >= 0) { cand.push(r); break; }
-                        }
-                    });
-                    log.push('==== подходящие отчёты (' + cand.length + ' из ' + list.length + ')\n' +
-                        cand.slice(0, 20).map(function (r) { return r.id + ' · ' + r.name; }).join('\n'));
-
-                    var tests = cand.slice(0, 4);
-                    var i = 0;
-
-                    function nextReport() {
-                        if (i >= tests.length) { stepBigData(); return; }
-                        var r = tests[i++];
-                        Ext.Ajax.request({
-                            url: '/ax/reports.php',
-                            method: 'POST',
-                            timeout: 120000,
-                            params: {
-                                cont_time: 120, type: 1, group: 1,
-                                start_date: ddmm, stop_date: ddmm,
-                                start_time: '00:00', stop_time: '23:59',
-                                veh_id: veh.id, lang: 'ru', report_type: r.id,
-                                explode: 1, drivers_id: ''
-                            },
-                            success: function (resp) {
-                                var t = resp.responseText || '';
-                                var rows = 0, d = null;
-                                try { d = Ext.decode(t); } catch (e) { d = null; }
-                                if (d && Ext.isArray(d.data)) rows = d.data.length;
-                                log.push('==== отчёт ' + r.id + ' «' + r.name + '» · HTTP ' + resp.status +
-                                    ' · ' + t.length + ' симв. · строк: ' + rows +
-                                    '\n' + t.substring(0, 700));
-                                nextReport();
-                            },
-                            failure: function (resp) {
-                                log.push('==== отчёт ' + r.id + ' · HTTP ' + (resp && resp.status ? resp.status : '?'));
-                                nextReport();
-                            }
-                        });
+                    if (Ext.isArray(list)) {
+                        Ext.each(list, function (r) { names[r.id] = r.name; });
                     }
-                    nextReport();
+                    runNext(0);
                 },
-                failure: function () { log.push('==== список отчётов\nHTTP ошибка'); finish(); }
+                failure: function () { runNext(0); }
             });
-        }
-
-        function stepBigData() {
-            Ext.Ajax.request({
-                url: '/ax/sensors/bigdata.php',
-                params: { veh_id: veh.id, from: startTs, to: endTs, sensor: 'BLE' },
-                timeout: 60000,
-                success: function (resp) {
-                    var t = resp.responseText || '';
-                    log.push('==== sensors/bigdata · HTTP ' + resp.status + ' · ' + t.length + ' симв.\n' +
-                        t.substring(0, 900));
-                    finish();
-                },
-                failure: function (resp) {
-                    var t = '';
-                    try { t = resp && resp.responseText ? resp.responseText : ''; } catch (e) { t = ''; }
-                    log.push('==== sensors/bigdata · HTTP ' + (resp && resp.status ? resp.status : '?') +
-                        '\n' + t.substring(0, 500));
-                    finish();
-                }
-            });
-        }
-
-        me.showTestResult(l('проверяю…'), 'ищу рабочий источник посещений…');
-
-        me.loadVehicles(function (vehs, raw) {
-            if (!vehs.length) { me.showTestResult(l('объекты не найдены'), String(raw || '').substring(0, 3000)); return; }
-            veh = vehs[0];
-            log.push('объектов: ' + vehs.length + ', тест на ' + veh.name + ' (id ' + veh.id + '), дата ' + date);
-            stepReports();
         });
     },
 
