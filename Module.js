@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.3.0',
+    version: '3.3.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -273,6 +273,8 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         me.ensurePage();
         if (!me.page.isVisible()) me.page.show();
+        // отчёт открывается сразу на всю область — как страница раздела «Аналитика»
+        if (me.page.maximize && !me.page.maximized) me.page.maximize();
         me.page.toFront();
         if (!me.accountId) { me.pendingOpen = true; me.detectClient(); return; }
         me.loadReport();
@@ -404,6 +406,7 @@ Ext.define('Store.passenger_transit.Module', {
             width: Math.max(900, Math.min(1300, size.width - 100)),
             height: Math.max(600, Math.min(900, size.height - 100)),
             modal: false, maximizable: true, resizable: true,
+            header: false,
             closeAction: 'hide', layout: 'border', cls: 'pt3-report-window',
             tbar: [
                 me.winDate,
@@ -412,6 +415,13 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
+                {
+                    text: l('К карте'), iconCls: 'fa fa-map',
+                    handler: function () {
+                        if (me.page.restore) me.page.restore();
+                        me.page.hide();
+                    }
+                },
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
             items: [
