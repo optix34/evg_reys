@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.7.1',
+    version: '3.7.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -358,40 +358,50 @@ Ext.define('Store.passenger_transit.Module', {
         var date = me.dateIso();
         var p = String(date).split('-');
         var ddmm = p[2] + '.' + p[1] + '.' + p[0];
+        var results = [];
+        var i = 0;
 
-        me.loadVehicles(function (vehs, raw) {
-            if (!vehs.length) {
-                me.showTestResult(l('объекты не найдены'),
-                    'дерево объектов вернуло 0 машин.\n\nПервые 3500 символов ответа /ax/tree.php:\n\n' +
-                    String(raw || '').substring(0, 3500));
+        var probes = [
+            { label: 'veh/list', url: '/ax/veh/list.php', params: {} },
+            { label: 'tree node=f76', url: '/ax/tree.php', params: { node: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'tree node=76', url: '/ax/tree.php', params: { node: 76, vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'tree id=f76', url: '/ax/tree.php', params: { id: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'tree parent_id=f76', url: '/ax/tree.php', params: { parent_id: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'tree orgid=76', url: '/ax/tree.php', params: { orgid: 76, vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'tree full=1', url: '/ax/tree.php', params: { full: 1, vehs: 1, lat: 1, lon: 1, state: 1 } },
+            { label: 'current_data', url: '/ax/current_data.php', params: {} }
+        ];
+
+        me.showTestResult(l('проверяю источники…'), 'по очереди опрашиваю: ' +
+            probes.map(function (x) { return x.label; }).join(', '));
+
+        function next() {
+            if (i >= probes.length) {
+                var out = probes.map(function (x, n) { return '==== ' + x.label + '\n' + results[n]; }).join('\n\n');
+                me.showTestResult('результаты: ' + probes.length + ' запросов', out);
                 return;
             }
-            var veh = vehs[0];
-            me.showTestResult(l('запрос отчёта 172…'),
-                'объект: ' + veh.name + ' (id ' + veh.id + ')\nдата: ' + date + '\nобъектов найдено: ' + vehs.length);
+            var pr = probes[i];
             Ext.Ajax.request({
-                url: '/ax/reports.php',
-                method: 'POST',
-                timeout: 120000,
-                params: {
-                    cont_time: 120, type: 1, group: 1,
-                    start_date: ddmm, stop_date: ddmm,
-                    start_time: '00:00', stop_time: '23:59',
-                    veh_id: veh.id, lang: 'ru', report_type: 172,
-                    explode: 1, drivers_id: ''
-                },
+                url: pr.url,
+                params: pr.params,
+                timeout: 45000,
                 success: function (resp) {
-                    var text = resp.responseText || '';
-                    me.showTestResult('HTTP ' + resp.status + ' · ' + text.length + ' симв.',
-                        text.substring(0, 4000));
+                    var t = resp.responseText || '';
+                    results[i] = 'HTTP ' + resp.status + ' · ' + t.length + ' симв.\n' + t.substring(0, 700);
+                    i++;
+                    next();
                 },
                 failure: function (resp) {
-                    var text = '';
-                    try { text = resp && resp.responseText ? resp.responseText : ''; } catch (e) { text = ''; }
-                    me.showTestResult('HTTP ' + (resp && resp.status ? resp.status : '?'), text.substring(0, 4000));
+                    var t = '';
+                    try { t = resp && resp.responseText ? resp.responseText : ''; } catch (e) { t = ''; }
+                    results[i] = 'HTTP ' + (resp && resp.status ? resp.status : '?') + '\n' + t.substring(0, 400);
+                    i++;
+                    next();
                 }
             });
-        });
+        }
+        next();
     },
 
     showTestResult: function (title, body) {
