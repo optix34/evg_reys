@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.6.0',
+    version: '3.6.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -249,65 +249,46 @@ Ext.define('Store.passenger_transit.Module', {
         if (this.overlayEl) this.overlayEl.hide();
     },
 
-    // контейнер карты (Leaflet)
-    mapContainerEl: function () {
-        var mc = window.mapContainer;
-        if (!mc) return null;
-        var map = null;
-        try { map = mc.map || mc._map || null; } catch (e) { map = null; }
-        if (map && map.getContainer) {
-            try {
-                var el = map.getContainer();
-                if (el) return el;
-            } catch (e) { /* ignore */ }
-        }
-        if (mc.getEl) {
-            try {
-                var body = mc.getEl();
-                if (body) {
-                    var leaf = body.down('.leaflet-container');
-                    if (leaf && leaf.dom) return leaf.dom;
-                    return body.dom;
-                }
-            } catch (e) { /* ignore */ }
-        }
-        return null;
+    // высота шапки PILOT — страница начинается под ней
+    headerHeight: function () {
+        try {
+            if (window.skeleton && skeleton.header && skeleton.header.getEl) {
+                var h = skeleton.header.getEl().getHeight();
+                if (h && h > 20) return h;
+            }
+        } catch (e) { /* ignore */ }
+        return 48;
     },
 
     mountPage: function () {
         var me = this;
         if (me.overlayEl) return true;
 
-        var host = me.mapContainerEl();
-        var div = null;
-
-        if (host) {
-            try {
-                var cs = window.getComputedStyle(host);
-                if (cs && cs.position === 'static') host.style.position = 'relative';
-                div = document.createElement('div');
-                div.className = 'pt3-page-host';
-                host.appendChild(div);
-                me.mounted = 'map';
-            } catch (e) { div = null; }
-        }
-
-        if (!div) {
-            div = document.createElement('div');
-            div.className = 'pt3-page-host pt3-page-fixed';
-            document.body.appendChild(div);
-            me.mounted = 'fixed';
-        }
+        var div = document.createElement('div');
+        div.className = 'pt3-page-host pt3-page-fixed';
+        div.style.top = me.headerHeight() + 'px';
+        document.body.appendChild(div);
 
         me.overlayEl = Ext.get(div);
         me.page.render(me.overlayEl);
-        me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
 
-        Ext.EventManager.onWindowResize(function () {
-            if (me.overlayEl && me.page) {
-                me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+        var applySize = function () {
+            if (!me.overlayEl || !me.page) return;
+            var w = me.overlayEl.getWidth();
+            var h = me.overlayEl.getHeight();
+            if (!w || !h) {
+                w = window.innerWidth;
+                h = window.innerHeight - me.headerHeight();
             }
-        });
+            me.page.setSize(w, h);
+        };
+
+        applySize();
+        setTimeout(applySize, 300);
+        setTimeout(applySize, 1000);
+
+        Ext.EventManager.onWindowResize(function () { applySize(); });
+        me.mounted = 'page';
         return true;
     },
 
