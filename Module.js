@@ -5,7 +5,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.0.1',
+    version: '3.0.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -123,11 +123,31 @@ Ext.define('Store.passenger_transit.Module', {
 
         if (skeleton.navigation.on) {
             skeleton.navigation.on('tabchange', function (tabPanel, newTab) {
-                if (newTab === me.navTab) me.detectClient();
+                if (newTab === me.navTab) me.openReport();
+                else if (me.win) me.win.hide();
             });
         }
 
         me.detectClient();
+        setTimeout(function () {
+            if (skeleton.navigation.getActiveTab && skeleton.navigation.getActiveTab() === me.navTab) {
+                me.openReport();
+            }
+        }, 300);
+    },
+
+    // Текущий договор из конфигурации кабинета
+    readGlobalAccount: function () {
+        try {
+            var gc = window.global_conf || null;
+            if (!gc) return null;
+            var conf = gc.conf || gc;
+            var id = conf.account_id || conf.accountId;
+            if (!id && conf.account && typeof conf.account === 'object') id = conf.account.id || conf.account.account_id;
+            if (!id && conf.acc && typeof conf.acc === 'object') id = conf.acc.id || conf.acc.account_id;
+            if (id) return String(id);
+        } catch (e) { /* ignore */ }
+        return null;
     },
 
     // ------------------------------------------------------------------
@@ -138,6 +158,15 @@ Ext.define('Store.passenger_transit.Module', {
         if (me.accountId && !force) { me.updateStatus(); return; }
         me.statusText.update('<div class="pt3-status-inner">' + l('Определяем клиента…') + '</div>');
 
+        // 1) договор из конфигурации кабинета — самый надёжный источник
+        var accId = me.readGlobalAccount();
+        if (accId) {
+            me.detectedIds = [accId];
+            me.applyClient(accId);
+            return;
+        }
+
+        // 2) по дереву объектов
         Ext.Ajax.request({
             url: '/ax/tree.php',
             params: { vehs: 1, lat: 1, lon: 1, state: 1 },
@@ -182,6 +211,10 @@ Ext.define('Store.passenger_transit.Module', {
         me.accountId = String(id);
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
         me.updateStatus();
+        if (me.pendingOpen) {
+            me.pendingOpen = false;
+            me.loadReport();
+        }
     },
 
     setUnknownClient: function (why) {
@@ -209,18 +242,21 @@ Ext.define('Store.passenger_transit.Module', {
     // ------------------------------------------------------------------
     openReport: function () {
         var me = this;
+        me.ensureWindow();
+        if (me.winDate && me.dateField) me.winDate.setValue(me.dateField.getValue());
+        me.win.show();
         if (!me.accountId) {
-            Ext.Msg.alert(l('Клиент не определён'),
-                l('Не удалось определить договор по дереву объектов. Обновите страницу PILOT и попробуйте снова.'));
+            me.pendingOpen = true;
+            me.reportTitle.update('<div class="pt3-report-title">' + l('Определяем клиента…') + '</div>');
+            me.detectClient();
             return;
         }
-        me.ensureWindow();
-        me.win.show();
         me.loadReport();
     },
 
     dateIso: function () {
-        return Ext.Date.format(this.dateField.getValue() || new Date(), 'Y-m-d');
+        var f = (this.win && this.win.isVisible() && this.winDate) ? this.winDate : this.dateField;
+        return Ext.Date.format((f && f.getValue()) || new Date(), 'Y-m-d');
     },
 
     loadReport: function () {
@@ -386,6 +422,12 @@ Ext.define('Store.passenger_transit.Module', {
             ]
         });
 
+        me.winDate = Ext.create('Ext.form.field.Date', {
+            fieldLabel: l('Дата'), labelWidth: 45, width: 170, format: 'Y-m-d',
+            value: me.dateField.getValue() || new Date(),
+            listeners: { change: function () { if (me.win && me.win.isVisible()) me.loadReport(); } }
+        });
+
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
@@ -395,7 +437,7 @@ Ext.define('Store.passenger_transit.Module', {
             modal: false, maximizable: true, closeAction: 'hide',
             layout: 'border', cls: 'pt3-window',
             tbar: [
-                me.dateField,
+                me.winDate,
                 { text: l('Построить'), iconCls: 'fa fa-rotate', handler: function () { me.loadReport(); } },
                 '-',
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
@@ -427,7 +469,8 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         var base = new Date();
         base.setDate(base.getDate() + days);
-        me.dateField.setValue(base);
+        if (me.winDate) me.winDate.setValue(base);
+        if (me.dateField) me.dateField.setValue(base);
         me.loadReport();
     },
 
