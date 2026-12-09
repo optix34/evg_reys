@@ -2428,3 +2428,26 @@
 .pt3-legs-grid .x-grid-cell {
     font-size: 12px;
 }
+
+/* ==========================================================================
+   41. ОТЧЁТ ПОВЕРХ КАРТЫ (страница модуля «Аналитика»)
+   ========================================================================== */
+.pt3-overlay {
+    background: var(--pt-bg);
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 1000;
+}
+
+.pt3-report-panel {
+    background: var(--pt-bg);
+}
+
+.pt3-report-panel .x-panel-header-default {
+    background: var(--pt-bg-alt);
+    border-bottom: 1px solid var(--pt-border);
+}

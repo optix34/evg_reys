@@ -5,7 +5,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.0.3',
+    version: '3.1.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -93,7 +93,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.navTab = Ext.create('Pilot.utils.LeftBarPanel', {
-            title: l('Отчёты BLE'),
+            title: l('Аналитика'),
             iconCls: 'fa fa-clipboard-list',
             iconAlign: 'top',
             minimized: false,
@@ -115,7 +115,7 @@ Ext.define('Store.passenger_transit.Module', {
                 xtype: 'button',
                 cls: 'header_tool passenger_transit-header-btn',
                 iconCls: 'fa fa-clipboard-list',
-                tooltip: l('BLE-отчёты по клиентам'),
+                tooltip: l('Аналитика: BLE-отчёт по маршрутам'),
                 handler: function () { skeleton.navigation.setActiveTab(me.navTab); },
                 scope: me
             });
@@ -124,7 +124,7 @@ Ext.define('Store.passenger_transit.Module', {
         if (skeleton.navigation.on) {
             skeleton.navigation.on('tabchange', function (tabPanel, newTab) {
                 if (newTab === me.navTab) me.openReport();
-                else if (me.win) me.win.hide();
+                else if (me.overlayEl) me.overlayEl.hide();
             });
         }
 
@@ -243,8 +243,13 @@ Ext.define('Store.passenger_transit.Module', {
     openReport: function () {
         var me = this;
         me.ensureWindow();
+        if (me.overlayEl) me.overlayEl.show();
+        else if (!me.mountOverlay()) {
+            me.statusText.update('<div class="pt3-status-inner pt3-warn">' +
+                l('Не найден контейнер карты — откройте любую вкладку с картой и повторите.') + '</div>');
+            return;
+        }
         if (me.winDate && me.dateField) me.winDate.setValue(me.dateField.getValue());
-        me.win.show();
         if (!me.accountId) {
             me.pendingOpen = true;
             me.reportTitle.update('<div class="pt3-report-title">' + l('Определяем клиента…') + '</div>');
@@ -511,11 +516,10 @@ Ext.define('Store.passenger_transit.Module', {
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
-        me.win = Ext.create('Ext.window.Window', {
+        me.win = Ext.create('Ext.panel.Panel', {
             title: l('BLE-отчёт по маршрутам'),
-            width: 1180, height: 760,
-            modal: false, maximizable: true, closeAction: 'hide',
-            layout: 'border', cls: 'pt3-window',
+            header: { cls: 'pt3-page-header' },
+            layout: 'border', border: false, cls: 'pt3-report-panel',
             tbar: [
                 me.winDate,
                 { text: l('Построить'), iconCls: 'fa fa-rotate', handler: function () { me.loadReport(); } },
@@ -551,7 +555,39 @@ Ext.define('Store.passenger_transit.Module', {
                 }
             ]
         });
-        me.win.show();
+        me.mountOverlay();
+    },
+
+    // элемент карты, поверх которого показываем отчёт
+    getMapHost: function () {
+        var c = window.mapContainer;
+        if (!c) return null;
+        try {
+            if (c.getEl) { var el = c.getEl(); if (el) return el; }
+            if (c.map && c.map.getContainer) return Ext.get(c.map.getContainer());
+            if (c.getContainer) return Ext.get(c.getContainer());
+            if (c.dom) return Ext.get(c.dom);
+        } catch (e) { /* ignore */ }
+        return null;
+    },
+
+    mountOverlay: function () {
+        var me = this;
+        if (me.overlayEl) return true;
+        var host = me.getMapHost();
+        if (!host) return false;
+        try {
+            if (host.getStyle('position') === 'static') host.setStyle('position', 'relative');
+        } catch (e) { /* ignore */ }
+        me.overlayEl = host.createChild({ cls: 'pt3-overlay' });
+        me.win.render(me.overlayEl);
+        try {
+            me.win.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+            host.on('resize', function () {
+                if (me.overlayEl) me.win.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+            });
+        } catch (e) { /* ignore */ }
+        return true;
     },
 
     shiftDate: function (days) {
