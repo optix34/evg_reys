@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.2.0',
+    version: '3.3.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -118,12 +118,14 @@ Ext.define('Store.passenger_transit.Module', {
 
         if (skeleton.navigation.on) {
             skeleton.navigation.on('tabchange', function (tabPanel, newTab) {
-                if (newTab === me.navTab) me.openReport();
+                if (newTab === me.navTab) { me.hookMapContextMenu(); me.openReport(); }
                 else me.hideReport();
             });
         }
 
         me.detectClient();
+        me.hookMapContextMenu();
+        me.watchMap();
 
         setTimeout(function () {
             try {
@@ -132,6 +134,40 @@ Ext.define('Store.passenger_transit.Module', {
                 }
             } catch (e) { /* ignore */ }
         }, 400);
+    },
+
+    // Правая кнопка мыши на карте -> отчёт вместо контекстного меню
+    hookMapContextMenu: function () {
+        var me = this;
+        var mc = window.mapContainer;
+        var map = mc && (mc.map || mc._map);
+        if (!map || !map.getContainer) return false;
+        var el = null;
+        try { el = map.getContainer(); } catch (e) { el = null; }
+        if (!el || me._ctxEl === el) return true;
+
+        me._ctxEl = el;
+        el.addEventListener('contextmenu', function (ev) {
+            try {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+            } catch (e) { /* ignore */ }
+            me.openReport();
+        }, true);
+
+        return true;
+    },
+
+    // карта может пересоздаваться при переключении вкладок PILOT
+    watchMap: function () {
+        var me = this;
+        var tries = 0;
+        if (me._mapTimer) clearInterval(me._mapTimer);
+        me._mapTimer = setInterval(function () {
+            tries++;
+            if (me.hookMapContextMenu() || tries > 120) clearInterval(me._mapTimer);
+        }, 3000);
     },
 
     pageVisible: function () {
