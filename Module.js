@@ -1,10 +1,10 @@
 // ============================================================================
-// PILOT · Аналитика: BLE-отчёт по маршрутам клиента (окно)
+// PILOT · Аналитика: страница отчёта BLE (панель вместо окна)
 // ============================================================================
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.3.1',
+    version: '3.6.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -20,6 +20,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.clientName = '';
         me.report = null;
         me.page = null;
+        me.hostEl = null;
 
         me.dateField = Ext.create('Ext.form.field.Date', {
             fieldLabel: l('Дата'), labelWidth: 45, flex: 1, format: 'Y-m-d',
@@ -74,8 +75,7 @@ Ext.define('Store.passenger_transit.Module', {
                     {
                         xtype: 'component', cls: 'pt3-hint',
                         html: '<div class="pt3-hint-inner">' +
-                            l('Отчёт строится по меткам на конечных. Показываются только маршруты вашего договора. ' +
-                              'Период по умолчанию — один день (вчера).') +
+                            l('Отчёт строится по меткам на конечных. Показываются только маршруты вашего договора.') +
                             '</div>'
                     },
                     {
@@ -118,14 +118,12 @@ Ext.define('Store.passenger_transit.Module', {
 
         if (skeleton.navigation.on) {
             skeleton.navigation.on('tabchange', function (tabPanel, newTab) {
-                if (newTab === me.navTab) { me.hookMapContextMenu(); me.openReport(); }
+                if (newTab === me.navTab) me.openReport();
                 else me.hideReport();
             });
         }
 
         me.detectClient();
-        me.hookMapContextMenu();
-        me.watchMap();
 
         setTimeout(function () {
             try {
@@ -136,42 +134,8 @@ Ext.define('Store.passenger_transit.Module', {
         }, 400);
     },
 
-    // Правая кнопка мыши на карте -> отчёт вместо контекстного меню
-    hookMapContextMenu: function () {
-        var me = this;
-        var mc = window.mapContainer;
-        var map = mc && (mc.map || mc._map);
-        if (!map || !map.getContainer) return false;
-        var el = null;
-        try { el = map.getContainer(); } catch (e) { el = null; }
-        if (!el || me._ctxEl === el) return true;
-
-        me._ctxEl = el;
-        el.addEventListener('contextmenu', function (ev) {
-            try {
-                ev.preventDefault();
-                ev.stopPropagation();
-                if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-            } catch (e) { /* ignore */ }
-            me.openReport();
-        }, true);
-
-        return true;
-    },
-
-    // карта может пересоздаваться при переключении вкладок PILOT
-    watchMap: function () {
-        var me = this;
-        var tries = 0;
-        if (me._mapTimer) clearInterval(me._mapTimer);
-        me._mapTimer = setInterval(function () {
-            tries++;
-            if (me.hookMapContextMenu() || tries > 120) clearInterval(me._mapTimer);
-        }, 3000);
-    },
-
     pageVisible: function () {
-        return !!(this.page && this.page.isVisible && this.page.isVisible());
+        return !!(this.overlayEl && this.overlayEl.isVisible && this.overlayEl.isVisible());
     },
 
     // ------------------------------------------------------------------
@@ -243,7 +207,6 @@ Ext.define('Store.passenger_transit.Module', {
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
         me.updateStatus();
         if (me.pageVisible()) me.loadReport();
-        if (me.pendingOpen) { me.pendingOpen = false; me.loadReport(); }
     },
 
     setUnknownClient: function (why) {
@@ -267,25 +230,85 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     // ------------------------------------------------------------------
-    // Окно отчёта
+    // Страница
     // ------------------------------------------------------------------
     openReport: function () {
         var me = this;
         me.ensurePage();
-        if (!me.page.isVisible()) me.page.show();
-        // отчёт открывается сразу на всю область — как страница раздела «Аналитика»
-        if (me.page.maximize && !me.page.maximized) me.page.maximize();
-        me.page.toFront();
+        if (!me.mountPage()) {
+            me.statusText.update('<div class="pt3-status-inner pt3-warn">' +
+                l('Не удалось разместить страницу отчёта') + '</div>');
+            return;
+        }
+        me.overlayEl.show();
         if (!me.accountId) { me.pendingOpen = true; me.detectClient(); return; }
         me.loadReport();
     },
 
-    showReport: function () {
-        this.openReport();
+    hideReport: function () {
+        if (this.overlayEl) this.overlayEl.hide();
     },
 
-    hideReport: function () {
-        if (this.page) this.page.hide();
+    // контейнер карты (Leaflet)
+    mapContainerEl: function () {
+        var mc = window.mapContainer;
+        if (!mc) return null;
+        var map = null;
+        try { map = mc.map || mc._map || null; } catch (e) { map = null; }
+        if (map && map.getContainer) {
+            try {
+                var el = map.getContainer();
+                if (el) return el;
+            } catch (e) { /* ignore */ }
+        }
+        if (mc.getEl) {
+            try {
+                var body = mc.getEl();
+                if (body) {
+                    var leaf = body.down('.leaflet-container');
+                    if (leaf && leaf.dom) return leaf.dom;
+                    return body.dom;
+                }
+            } catch (e) { /* ignore */ }
+        }
+        return null;
+    },
+
+    mountPage: function () {
+        var me = this;
+        if (me.overlayEl) return true;
+
+        var host = me.mapContainerEl();
+        var div = null;
+
+        if (host) {
+            try {
+                var cs = window.getComputedStyle(host);
+                if (cs && cs.position === 'static') host.style.position = 'relative';
+                div = document.createElement('div');
+                div.className = 'pt3-page-host';
+                host.appendChild(div);
+                me.mounted = 'map';
+            } catch (e) { div = null; }
+        }
+
+        if (!div) {
+            div = document.createElement('div');
+            div.className = 'pt3-page-host pt3-page-fixed';
+            document.body.appendChild(div);
+            me.mounted = 'fixed';
+        }
+
+        me.overlayEl = Ext.get(div);
+        me.page.render(me.overlayEl);
+        me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+
+        Ext.EventManager.onWindowResize(function () {
+            if (me.overlayEl && me.page) {
+                me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+            }
+        });
+        return true;
     },
 
     ensurePage: function () {
@@ -295,9 +318,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.winDate = Ext.create('Ext.form.field.Date', {
             fieldLabel: l('Дата'), labelWidth: 45, width: 170, format: 'Y-m-d',
             value: me.dateField.getValue() || new Date(),
-            listeners: {
-                change: function () { if (me.pageVisible()) me.loadReport(); }
-            }
+            listeners: { change: function () { if (me.pageVisible()) me.loadReport(); } }
         });
 
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
@@ -317,8 +338,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.routesGrid = Ext.create('Ext.grid.Panel', {
-            store: me.routesStore, border: false, cls: 'pt3-routes-grid',
-            title: l('Маршруты клиента'),
+            store: me.routesStore, border: false, cls: 'pt3-routes-grid', title: l('Маршруты клиента'),
             columns: [
                 { text: l('№'), dataIndex: 'route', width: 55 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
@@ -334,8 +354,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.summaryGrid = Ext.create('Ext.grid.Panel', {
-            store: me.summaryStore, border: false, cls: 'pt3-summary-grid',
-            title: l('Свод'),
+            store: me.summaryStore, border: false, cls: 'pt3-summary-grid', title: l('Свод'),
             columns: [
                 { text: l('Маршрут'), dataIndex: 'route', width: 80 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
@@ -399,15 +418,8 @@ Ext.define('Store.passenger_transit.Module', {
             ]
         });
 
-        var size = Ext.getBody().getViewSize();
-
-        me.page = Ext.create('Ext.window.Window', {
-            title: l('BLE-отчёт по маршрутам'),
-            width: Math.max(900, Math.min(1300, size.width - 100)),
-            height: Math.max(600, Math.min(900, size.height - 100)),
-            modal: false, maximizable: true, resizable: true,
-            header: false,
-            closeAction: 'hide', layout: 'border', cls: 'pt3-report-window',
+        me.page = Ext.create('Ext.panel.Panel', {
+            layout: 'border', border: false, cls: 'pt3-report-page',
             tbar: [
                 me.winDate,
                 { text: l('Построить'), iconCls: 'fa fa-rotate', handler: function () { me.loadReport(); } },
@@ -415,18 +427,12 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
-                {
-                    text: l('К карте'), iconCls: 'fa fa-map',
-                    handler: function () {
-                        if (me.page.restore) me.page.restore();
-                        me.page.hide();
-                    }
-                },
+                { text: l('К карте'), iconCls: 'fa fa-map', handler: function () { me.hideReport(); } },
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
             items: [
                 {
-                    region: 'west', width: 420, split: true, layout: 'fit', border: false,
+                    region: 'west', width: 400, split: true, layout: 'fit', border: false,
                     cls: 'pt3-west', items: [me.routesGrid]
                 },
                 {
@@ -435,9 +441,9 @@ Ext.define('Store.passenger_transit.Module', {
                     items: [
                         { region: 'center', layout: 'fit', border: false, items: [me.summaryGrid] },
                         {
-                            region: 'south', height: 330, split: true, layout: 'border', border: false,
+                            region: 'south', height: 320, split: true, layout: 'border', border: false,
                             items: [
-                                { region: 'west', width: 470, split: true, layout: 'fit', border: false, items: [me.detailGrid] },
+                                { region: 'west', width: 450, split: true, layout: 'fit', border: false, items: [me.detailGrid] },
                                 { region: 'center', layout: 'fit', border: false, items: [me.legsGrid] }
                             ]
                         }
@@ -466,6 +472,7 @@ Ext.define('Store.passenger_transit.Module', {
 
     loadReport: function () {
         var me = this;
+        if (!me.page) return;
         var date = me.dateIso();
         me.reportTitle.update('<div class="pt3-report-title">' +
             Ext.String.htmlEncode(me.clientName || '') + ' · ' + date + '</div>');
