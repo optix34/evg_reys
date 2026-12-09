@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.9.4',
+    version: '3.10.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -317,7 +317,15 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.dateField = Ext.create('Ext.form.field.Date', {
             hideLabel: true, flex: 1, format: 'Y-m-d',
-            value: new Date(new Date().getTime() - 86400000)
+            value: new Date(new Date().getTime() - 86400000),
+            listeners: {
+                expand: function (f) {
+                    try {
+                        var pk = f.getPicker && f.getPicker();
+                        if (pk && pk.setValue) pk.setValue(new Date());
+                    } catch (e) { /* ignore */ }
+                }
+            }
         });
 
         me.clientCombo = Ext.create('Ext.form.field.ComboBox', {
@@ -398,17 +406,6 @@ Ext.define('Store.passenger_transit.Module', {
         }
 
         skeleton.navigation.add(me.navTab);
-
-        if (skeleton.header && skeleton.header.insert) {
-            skeleton.header.insert(6, {
-                xtype: 'button',
-                cls: 'header_tool passenger_transit-header-btn',
-                iconCls: 'fa fa-clipboard-list',
-                tooltip: l('AI Диспетчер: отчёт по маршрутам'),
-                handler: function () { skeleton.navigation.setActiveTab(me.navTab); },
-                scope: me
-            });
-        }
 
         if (skeleton.navigation.on) {
             skeleton.navigation.on('tabchange', function (tabPanel, newTab) {
@@ -894,6 +891,73 @@ Ext.define('Store.passenger_transit.Module', {
         });
     },
 
+    // Выгрузка текущего отчёта в Excel (.xls, три листа)
+    exportExcel: function () {
+        var me = this;
+        var rep = me.report;
+        if (!rep) { Ext.Msg.alert(l('Нет данных'), l('Сначала постройте отчёт кнопкой «Построить»')); return; }
+
+        var esc = function (v) { return Ext.String.htmlEncode(v == null ? '' : String(v)); };
+        function table(headers, rows) {
+            var h = '<table border="1"><tr>' + headers.map(function (x) {
+                return '<th style="background:#1F4E79;color:#fff">' + esc(x) + '</th>';
+            }).join('') + '</tr>';
+            rows.forEach(function (r) {
+                h += '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
+            });
+            return h + '</table>';
+        }
+
+        var sumRows = [], busRows = [], legRows = [];
+        var tB = 0, tT = 0, tP = 0;
+        Ext.each(rep.routes || [], function (r) {
+            var plan = r.plan || 0;
+            sumRows.push([r.route, r.t1 + ' — ' + r.t2, r.buses, r.trips, plan, r.trips - plan,
+                plan ? (Math.round(r.trips * 1000 / plan) / 10) + ' %' : '']);
+            tB += r.buses; tT += r.trips; tP += plan;
+            Ext.each(r.details || [], function (b) {
+                busRows.push([r.route, b.plate, b.trips, b.a2b, b.b2a, b.period]);
+                Ext.each(b.legs || [], function (leg) {
+                    legRows.push([r.route, b.plate,
+                        leg[0] === 'A' ? r.t1 : r.t2,
+                        leg[0] === 'A' ? r.t2 : r.t1,
+                        leg[1], leg[2], me.minutesBetween(leg[1], leg[2])]);
+                });
+            });
+        });
+        sumRows.push(['ИТОГО', '', tB, tT, tP, tT - tP,
+            tP ? (Math.round(tT * 1000 / tP) / 10) + ' %' : '']);
+
+        var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+            'xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">' +
+            '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
+            '<x:ExcelWorksheet><x:Name>Свод</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
+            '<x:ExcelWorksheet><x:Name>Автобусы</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
+            '<x:ExcelWorksheet><x:Name>Рейсы</x:Name><x:WorksheetOptions/></x:ExcelWorksheet>' +
+            '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
+            '<style>td,th{mso-number-format:"\\@";font-family:Arial;font-size:10pt}</style>' +
+            '</head><body>';
+        html += '<h3>' + esc(rep.client) + ' · ' + esc(rep.date) + '</h3>';
+        html += table([l('Маршрут'), l('Конечные'), l('Бортов'), l('Рейсов'), l('План'), l('Отклонение'), l('Выполнение')], sumRows);
+        html += '<br style="page-break-before:always">';
+        html += table([l('Маршрут'), l('Гос. номер'), l('Рейсов'), l('К1 → К2'), l('К2 → К1'), l('Период')], busRows);
+        html += '<br style="page-break-before:always">';
+        html += table([l('Маршрут'), l('Гос. номер'), l('Откуда'), l('Куда'), l('Отправление'), l('Прибытие'), l('В пути, мин')], legRows);
+        html += '</body></html>';
+
+        try {
+            var blob = new Blob(['\ufeff' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'BLE-' + (rep.client || 'report').replace(/[^\wА-Яа-яЁё-]+/g, '_') + '-' + rep.date + '.xls';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { document.body.removeChild(a); }, 1000);
+        } catch (e) {
+            Ext.Msg.alert(l('Ошибка экспорта'), Ext.String.htmlEncode(String(e && e.message || e)));
+        }
+    },
+
     minutesLabel: function (ts) {
         if (!ts) return '—';
         var d = new Date(ts * 1000);
@@ -942,7 +1006,15 @@ Ext.define('Store.passenger_transit.Module', {
         me.winDate = Ext.create('Ext.form.field.Date', {
             hideLabel: true, width: 150, format: 'Y-m-d',
             value: me.dateField.getValue() || new Date(),
-            listeners: { change: function () { if (me.pageVisible()) { me.clearReport(); me.renderRoutesBase(); } } }
+            listeners: {
+                change: function () { if (me.pageVisible()) { me.clearReport(); me.renderRoutesBase(); } },
+                expand: function (f) {
+                    try {
+                        var pk = f.getPicker && f.getPicker();
+                        if (pk && pk.setValue) pk.setValue(new Date());
+                    } catch (e) { /* ignore */ }
+                }
+            }
         });
 
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
@@ -1052,9 +1124,7 @@ Ext.define('Store.passenger_transit.Module', {
             tbar: [
                 me.winDate,
                 { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build', handler: function () { me.computeLive(); } },
-                '-',
-                { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
-                { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
+                { text: l('Сохранить в Excel'), iconCls: 'fa fa-file-excel', handler: function () { me.exportExcel(); } },
                 '->',
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
