@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.7.2',
+    version: '3.7.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -316,16 +316,15 @@ Ext.define('Store.passenger_transit.Module', {
     // ------------------------------------------------------------------
     loadVehicles: function (cb) {
         var me = this;
-        if (me.vehicles && me.vehicles.length) { cb(me.vehicles); return; }
+        if (me.vehicles && me.vehicles.length) { cb(me.vehicles, me.vehRaw); return; }
         Ext.Ajax.request({
-            url: '/ax/tree.php',
-            params: { vehs: 1, lat: 1, lon: 1, state: 1 },
+            url: '/ax/veh/list.php',
             timeout: 30000,
             success: function (resp) {
                 var raw = resp.responseText || '';
                 var data = null;
                 try { data = Ext.decode(raw); } catch (e) { data = null; }
-                me.treeRaw = raw;
+                me.vehRaw = raw;
                 me.vehicles = me.collectVehicles(data);
                 cb(me.vehicles, raw);
             },
@@ -335,21 +334,14 @@ Ext.define('Store.passenger_transit.Module', {
 
     collectVehicles: function (data) {
         var out = [];
-        function walk(node) {
-            if (!node) return;
-            if (Ext.isArray(node)) { Ext.each(node, walk); return; }
-            if (typeof node !== 'object') return;
-            var id = node.id;
-            var icon = String(node.iconCls || '');
-            var isFolder = (typeof id === 'string' && /^f\d+$/i.test(id)) ||
-                           icon.toLowerCase().indexOf('folder') >= 0;
-            var num = parseInt(id, 10);
-            if (id != null && id !== '' && !isFolder && !isNaN(num)) {
-                out.push({ id: num, name: node.name || String(id) });
-            }
-            if (Ext.isArray(node.children)) Ext.each(node.children, walk);
-        }
-        walk(data);
+        if (!Ext.isArray(data)) return out;
+        Ext.each(data, function (item) {
+            if (!item || typeof item !== 'object') return;
+            var id = parseInt(item.id, 10);
+            if (!id || id < 0) return;              // отрицательные — заголовки групп
+            var name = String(item.name || '').replace(/<[^>]*>/g, '').trim();
+            out.push({ id: id, name: name || String(id) });
+        });
         return out;
     },
 
@@ -358,50 +350,45 @@ Ext.define('Store.passenger_transit.Module', {
         var date = me.dateIso();
         var p = String(date).split('-');
         var ddmm = p[2] + '.' + p[1] + '.' + p[0];
-        var results = [];
-        var i = 0;
 
-        var probes = [
-            { label: 'veh/list', url: '/ax/veh/list.php', params: {} },
-            { label: 'tree node=f76', url: '/ax/tree.php', params: { node: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'tree node=76', url: '/ax/tree.php', params: { node: 76, vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'tree id=f76', url: '/ax/tree.php', params: { id: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'tree parent_id=f76', url: '/ax/tree.php', params: { parent_id: 'f76', vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'tree orgid=76', url: '/ax/tree.php', params: { orgid: 76, vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'tree full=1', url: '/ax/tree.php', params: { full: 1, vehs: 1, lat: 1, lon: 1, state: 1 } },
-            { label: 'current_data', url: '/ax/current_data.php', params: {} }
-        ];
+        me.showTestResult(l('проверяю…'), 'получаю список объектов и запрашиваю отчёт 172 за ' + date);
 
-        me.showTestResult(l('проверяю источники…'), 'по очереди опрашиваю: ' +
-            probes.map(function (x) { return x.label; }).join(', '));
-
-        function next() {
-            if (i >= probes.length) {
-                var out = probes.map(function (x, n) { return '==== ' + x.label + '\n' + results[n]; }).join('\n\n');
-                me.showTestResult('результаты: ' + probes.length + ' запросов', out);
+        me.loadVehicles(function (vehs, raw) {
+            if (!vehs.length) {
+                me.showTestResult(l('объекты не найдены'),
+                    'ответ /ax/veh/list.php:\n\n' + String(raw || '').substring(0, 3000));
                 return;
             }
-            var pr = probes[i];
+            var veh = vehs[0];
+            var head = 'объектов найдено: ' + vehs.length +
+                       '\nпервый: ' + veh.name + ' (id ' + veh.id + ')' +
+                       '\nдата: ' + date +
+                       '\n\nЗапрос: POST /ax/reports.php report_type=172 veh_id=' + veh.id;
+
             Ext.Ajax.request({
-                url: pr.url,
-                params: pr.params,
-                timeout: 45000,
+                url: '/ax/reports.php',
+                method: 'POST',
+                timeout: 180000,
+                params: {
+                    cont_time: 120, type: 1, group: 1,
+                    start_date: ddmm, stop_date: ddmm,
+                    start_time: '00:00', stop_time: '23:59',
+                    veh_id: veh.id, lang: 'ru', report_type: 172,
+                    explode: 1, drivers_id: ''
+                },
                 success: function (resp) {
                     var t = resp.responseText || '';
-                    results[i] = 'HTTP ' + resp.status + ' · ' + t.length + ' симв.\n' + t.substring(0, 700);
-                    i++;
-                    next();
+                    me.showTestResult('отчёт 172 · HTTP ' + resp.status + ' · ' + t.length + ' симв.',
+                        head + '\n\n--- ответ ---\n' + t.substring(0, 4000));
                 },
                 failure: function (resp) {
                     var t = '';
                     try { t = resp && resp.responseText ? resp.responseText : ''; } catch (e) { t = ''; }
-                    results[i] = 'HTTP ' + (resp && resp.status ? resp.status : '?') + '\n' + t.substring(0, 400);
-                    i++;
-                    next();
+                    me.showTestResult('отчёт 172 · HTTP ' + (resp && resp.status ? resp.status : '?'),
+                        head + '\n\n--- ответ ---\n' + t.substring(0, 3000));
                 }
             });
-        }
-        next();
+        });
     },
 
     showTestResult: function (title, body) {
