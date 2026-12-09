@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.6.1',
+    version: '3.6.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -260,13 +260,35 @@ Ext.define('Store.passenger_transit.Module', {
         return 48;
     },
 
+    // подключаем свои стили, если PILOT их не загрузил
+    injectStyles: function () {
+        var me = this;
+        if (me._cssInjected || document.getElementById('pt3-styles')) return;
+        me._cssInjected = true;
+        try {
+            Ext.Ajax.request({
+                url: me.BASE + 'style.css',
+                timeout: 20000,
+                success: function (resp) {
+                    var st = document.createElement('style');
+                    st.id = 'pt3-styles';
+                    st.type = 'text/css';
+                    st.appendChild(document.createTextNode(resp.responseText || ''));
+                    document.head.appendChild(st);
+                }
+            });
+        } catch (e) { /* ignore */ }
+    },
+
     mountPage: function () {
         var me = this;
         if (me.overlayEl) return true;
 
+        var top = me.headerHeight();
         var div = document.createElement('div');
-        div.className = 'pt3-page-host pt3-page-fixed';
-        div.style.top = me.headerHeight() + 'px';
+        div.id = 'pt3-page-host';
+        div.style.cssText = 'position:fixed;left:0;right:0;bottom:0;top:' + top +
+            'px;z-index:12000;background:#ffffff;overflow:hidden;display:block;';
         document.body.appendChild(div);
 
         me.overlayEl = Ext.get(div);
@@ -274,20 +296,17 @@ Ext.define('Store.passenger_transit.Module', {
 
         var applySize = function () {
             if (!me.overlayEl || !me.page) return;
-            var w = me.overlayEl.getWidth();
-            var h = me.overlayEl.getHeight();
-            if (!w || !h) {
-                w = window.innerWidth;
-                h = window.innerHeight - me.headerHeight();
-            }
+            var w = div.offsetWidth || window.innerWidth;
+            var h = div.offsetHeight || (window.innerHeight - top);
             me.page.setSize(w, h);
         };
 
         applySize();
-        setTimeout(applySize, 300);
-        setTimeout(applySize, 1000);
+        setTimeout(applySize, 250);
+        setTimeout(applySize, 900);
 
-        Ext.EventManager.onWindowResize(function () { applySize(); });
+        window.addEventListener('resize', applySize);
+        me.injectStyles();
         me.mounted = 'page';
         return true;
     },
