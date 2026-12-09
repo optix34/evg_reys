@@ -4,9 +4,302 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.7.6',
+    version: '3.8.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
+
+    // маршруты клиентов: конечные, метки, план (для живого расчёта)
+    ROUTES: {
+     "ЗЕНИТ-АВТОТРАНС": [
+      {
+       "n": "№10",
+       "t1": {
+        "name": "ул. Челнокова",
+        "tag": "279"
+       },
+       "t2": {
+        "name": "пл. Восставших (на стороне больницы)",
+        "tag": "270"
+       },
+       "plan": 100,
+       "prio": 3
+      },
+      {
+       "n": "№16",
+       "t1": {
+        "name": "ул. Маринеско",
+        "tag": "302"
+       },
+       "t2": {
+        "name": "пл. Нахимова",
+        "tag": "253"
+       },
+       "plan": 120,
+       "prio": 7
+      },
+      {
+       "n": "№83",
+       "t1": {
+        "name": "ул. Шевченко",
+        "tag": "282"
+       },
+       "t2": {
+        "name": "пл. Восставших (на стороне больницы)",
+        "tag": "270"
+       },
+       "plan": 230,
+       "prio": 8
+      },
+      {
+       "n": "№84",
+       "t1": {
+        "name": "ул. Шевченко",
+        "tag": "282"
+       },
+       "t2": {
+        "name": "Радарная (Дергачи)",
+        "tag": "277"
+       },
+       "plan": 60,
+       "prio": 2
+      },
+      {
+       "n": "№2",
+       "t1": {
+        "name": "п. Кальфа (Зенит-Автотранс)",
+        "tag": "265"
+       },
+       "t2": {
+        "name": "ул. Рыбацкий причал",
+        "tag": "278"
+       },
+       "plan": 150,
+       "prio": 9
+      },
+      {
+       "n": "№22",
+       "t1": {
+        "name": "Херсонес Таврический",
+        "tag": "298"
+       },
+       "t2": {
+        "name": "5-й км Балаклавского шоссе (Платформа № 9, Кальфа, въезд на ТПУ)",
+        "tag": "268"
+       },
+       "plan": 64,
+       "prio": 4
+      },
+      {
+       "n": "№65",
+       "t1": {
+        "name": "5-й км Балаклавского шоссе (Платформа № 1, Камышовое шоссе)",
+        "tag": "266"
+       },
+       "t2": {
+        "name": "Юхарина балка",
+        "tag": "246"
+       },
+       "plan": 35,
+       "prio": 5
+      },
+      {
+       "n": "№85",
+       "t1": {
+        "name": "5-й км Балаклавского шоссе (Платформа № 1, Камышовое шоссе)",
+        "tag": "266"
+       },
+       "t2": {
+        "name": "ул. Маринеско",
+        "tag": "302"
+       },
+       "plan": 60,
+       "prio": 6
+      },
+      {
+       "n": "№400",
+       "t1": {
+        "name": "п. Кальфа (Зенит-Автотранс)",
+        "tag": "265"
+       },
+       "t2": {
+        "name": "Аквапарк \"Зурбаган\" (ул. Парковая)",
+        "tag": "297"
+       },
+       "plan": 110,
+       "prio": 1
+      }
+     ],
+     "СЕВТРАНСТРЕСТ": [
+      {
+       "n": "№1",
+       "t1": {
+        "name": "пл. Нахимова",
+        "tag": "253"
+       },
+       "t2": {
+        "name": "ул. Генерала Жидилова",
+        "tag": "284"
+       },
+       "plan": 60
+      },
+      {
+       "n": "№4",
+       "t1": {
+        "name": "ул. Адмирала Макарова",
+        "tag": "249"
+       },
+       "t2": {
+        "name": "Детская поликлиника (ул. Павла Корчагина)",
+        "tag": "289"
+       },
+       "plan": 120
+      },
+      {
+       "n": "№17",
+       "t1": {
+        "name": "п. Кальфа (Севтранс-Сервис)",
+        "tag": "281"
+       },
+       "t2": {
+        "name": "Кинотеатр \"Парус\" (ул. Мореходная)",
+        "tag": "272"
+       },
+       "plan": 50
+      },
+      {
+       "n": "№25",
+       "t1": {
+        "name": "ул. Урожайная",
+        "tag": "262"
+       },
+       "t2": {
+        "name": "пл. Ластовая",
+        "tag": "243"
+       },
+       "plan": 37
+      },
+      {
+       "n": "№26",
+       "t1": {
+        "name": "п. Кальфа (Севтранс-Сервис)",
+        "tag": "281"
+       },
+       "t2": {
+        "name": "ул. Генерала Жидилова",
+        "tag": "284"
+       },
+       "plan": 70
+      },
+      {
+       "n": "№28",
+       "t1": {
+        "name": "пл. Геннериха (вместо Малахова кургана)",
+        "tag": "252"
+       },
+       "t2": {
+        "name": "Троицкая балка",
+        "tag": "275"
+       },
+       "plan": 60
+      },
+      {
+       "n": "№66",
+       "t1": {
+        "name": "Сады (вместо Сапун-Горы, Диорама)",
+        "tag": "260"
+       },
+       "t2": {
+        "name": "ул. Будищева",
+        "tag": "255"
+       },
+       "plan": 16
+      },
+      {
+       "n": "№71",
+       "t1": {
+        "name": "Сады (вместо Сапун-Горы, Диорама)",
+        "tag": "260"
+       },
+       "t2": {
+        "name": "пл. Нахимова",
+        "tag": "253"
+       },
+       "plan": 90
+      },
+      {
+       "n": "№107",
+       "t1": {
+        "name": "Сады (вместо Сапун-Горы, Диорама)",
+        "tag": "260"
+       },
+       "t2": {
+        "name": "ул. Комбрига Потапова (Фиолентовское кольцо)",
+        "tag": "283"
+       },
+       "plan": 80
+      },
+      {
+       "n": "№109",
+       "t1": {
+        "name": "Продмаг (вместо конечки на пр-те Победы)",
+        "tag": "251"
+       },
+       "t2": {
+        "name": "ул. Бориса Михайлова",
+        "tag": "303"
+       },
+       "plan": 150
+      },
+      {
+       "n": "№110",
+       "t1": {
+        "name": "пл. Ластовая",
+        "tag": "243"
+       },
+       "t2": {
+        "name": "ул. Маринеско",
+        "tag": "302"
+       },
+       "plan": 90
+      },
+      {
+       "n": "№112",
+       "t1": {
+        "name": "ул. Генерала Жидилова",
+        "tag": "284"
+       },
+       "t2": {
+        "name": "Детская поликлиника (ул. Павла Корчагина)",
+        "tag": "289"
+       },
+       "plan": 90
+      },
+      {
+       "n": "№195",
+       "t1": {
+        "name": "Маяк-1",
+        "tag": "304"
+       },
+       "t2": {
+        "name": "Радарная (Дергачи)",
+        "tag": "277"
+       },
+       "plan": 72
+      },
+      {
+       "n": "№74",
+       "t1": {
+        "name": "Набережная Парк Победы (парковка)",
+        "tag": "305"
+       },
+       "t2": {
+        "name": "Херсонес Таврический",
+        "tag": "298"
+       },
+       "plan": 40
+      }
+     ]
+    },
 
     CLIENTS: {
         '1065': { name: 'ЗЕНИТ-АВТОТРАНС' },
@@ -437,6 +730,178 @@ Ext.define('Store.passenger_transit.Module', {
         }).show();
     },
 
+    // ------------------------------------------------------------------
+    // Живой расчёт по истории датчиков (метки IButton)
+    // ------------------------------------------------------------------
+    clientConfig: function () {
+        var me = this;
+        var name = String(me.clientName || '').toUpperCase();
+        var keys = Object.keys(me.ROUTES || {});
+        for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            var short = k.split('-')[0];
+            if (name.indexOf(short) >= 0) return { name: k, routes: me.ROUTES[k] };
+        }
+        return null;
+    },
+
+    fetchVisits: function (veh, start, stop, cb) {
+        Ext.Ajax.request({
+            url: '/ax/sensors/sensors.php',
+            method: 'GET',
+            timeout: 180000,
+            params: { cmd: 'get_without_limit', start: start, stop: stop, agent_id: veh.id },
+            success: function (resp) {
+                var d = null;
+                try { d = Ext.decode(resp.responseText); } catch (e) { d = null; }
+                var rows = (d && Ext.isArray(d.data)) ? d.data : [];
+                var visits = [], lastTag = null, lastTs = 0;
+                Ext.each(rows, function (row) {
+                    var ts = parseInt(row.unixtimestamp, 10) || 0;
+                    var td = row.triggerdata || '';
+                    var m = td.match(/IButton=([0-9A-Fa-f]+)/);
+                    if (!m) return;
+                    var tag = m[1];
+                    if (!tag || tag === '0') return;
+                    if (lastTag === tag && ts - lastTs <= 300) { lastTs = ts; return; }
+                    visits.push({ ts: ts, tag: tag });
+                    lastTag = tag; lastTs = ts;
+                });
+                cb(visits);
+            },
+            failure: function () { cb(null); }
+        });
+    },
+
+    countRoute: function (visits, r) {
+        var a = String(r.t1.tag), b = String(r.t2.tag);
+        var events = [];
+        Ext.each(visits, function (v) {
+            var side = (v.tag === a) ? 'A' : (v.tag === b ? 'B' : null);
+            if (!side) return;
+            if (!events.length || events[events.length - 1].side !== side) events.push({ side: side, ts: v.ts });
+        });
+        var a2b = 0, b2a = 0, legs = [];
+        for (var i = 1; i < events.length; i++) {
+            if (events[i - 1].side === 'A') a2b++; else b2a++;
+            legs.push([events[i - 1].side, events[i - 1].ts, events[i].ts]);
+        }
+        return { trips: legs.length, a2b: a2b, b2a: b2a, legs: legs,
+                 first: legs.length ? legs[0][1] : 0, last: legs.length ? legs[legs.length - 1][2] : 0 };
+    },
+
+    computeLive: function () {
+        var me = this;
+        var conf = me.clientConfig();
+        if (!conf) {
+            Ext.Msg.alert(l('Клиент не распознан'),
+                l('Для договора') + ' "' + me.clientName + '" ' + l('нет справочника маршрутов'));
+            return;
+        }
+        var date = me.dateIso();
+        var p = String(date).split('-');
+        var start = Math.floor(new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10), 0, 0, 0).getTime() / 1000);
+        var stop = start + 86359;
+
+        me.ensurePage();
+        if (!me.overlayEl) { me.openReport(); }
+
+        var routes = conf.routes.map(function (r) {
+            return { def: r, buses: [], trips: 0 };
+        });
+
+        me.showTestResult(l('живой расчёт'), 'получаю список объектов…');
+
+        me.loadVehicles(function (vehs) {
+            if (!vehs.length) { me.showTestResult(l('ошибка'), 'нет объектов'); return; }
+            var idx = 0, done = 0, failed = 0;
+            me._cancelLive = false;
+
+            function finish() {
+                var rows = [];
+                var tB = 0, tT = 0, tP = 0;
+                routes.forEach(function (r) {
+                    r.buses.sort(function (x, y) { return y.trips - x.trips; });
+                    var plan = r.def.plan || 0;
+                    rows.push({
+                        route: r.def.n,
+                        terminals: r.def.t1.name + ' — ' + r.def.t2.name,
+                        buses: r.buses.length,
+                        trips: r.trips,
+                        plan: plan,
+                        diff: r.trips - plan,
+                        pct: plan ? Math.round(r.trips * 1000 / plan) / 10 : null
+                    });
+                    tB += r.buses.length; tT += r.trips; tP += plan;
+                });
+                rows.sort(function (x, y) { return String(x.route).localeCompare(String(y.route)); });
+
+                me.report = {
+                    client: conf.name, date: date, vehicles_total: vehs.length,
+                    vehicles_with_reads: done, vehicles_no_reader: failed,
+                    routes: rows.map(function (row) {
+                        var src = null;
+                        routes.forEach(function (r) { if (r.def.n === row.route) src = r; });
+                        return {
+                            route: row.route, t1: src.def.t1.name, t2: src.def.t2.name,
+                            buses: row.buses, trips: row.trips, plan: row.plan,
+                            details: src.buses.map(function (b) {
+                                return {
+                                    plate: b.plate, trips: b.trips, a2b: b.a2b, b2a: b.b2a,
+                                    period: me.minutesLabel(b.first) + '–' + me.minutesLabel(b.last),
+                                    legs: b.legs.map(function (leg) {
+                                        return [leg[0], me.minutesLabel(leg[1]), me.minutesLabel(leg[2])];
+                                    })
+                                };
+                            })
+                        };
+                    })
+                };
+                me.renderReport();
+                me.showTestResult(l('живой расчёт завершён'),
+                    'объектов: ' + vehs.length + ', с метками: ' + done + ', без меток/ошибок: ' + failed +
+                    '\nбортов на маршрутах: ' + tB + ', рейсов: ' + tT + ', план: ' + tP +
+                    (tP ? ', выполнение: ' + (Math.round(tT * 1000 / tP) / 10) + ' %' : ''));
+            }
+
+            function next() {
+                if (me._cancelLive) return;
+                if (idx >= vehs.length) { finish(); return; }
+                var veh = vehs[idx++];
+                if (idx % 5 === 0) {
+                    me.showTestResult(l('живой расчёт'),
+                        'обработано ' + idx + ' из ' + vehs.length + ' · ' + veh.name);
+                }
+                me.fetchVisits(veh, start, stop, function (visits) {
+                    if (!visits || !visits.length) { failed++; next(); return; }
+                    done++;
+                    var best = null, bestTrips = 0;
+                    routes.forEach(function (r) {
+                        var c = me.countRoute(visits, r.def);
+                        if (c.trips > bestTrips) { bestTrips = c.trips; best = { r: r, c: c }; }
+                    });
+                    if (best && bestTrips > 0) {
+                        best.r.buses.push({
+                            plate: veh.name, trips: best.c.trips, a2b: best.c.a2b, b2a: best.c.b2a,
+                            first: best.c.first, last: best.c.last, legs: best.c.legs
+                        });
+                        best.r.trips += best.c.trips;
+                    }
+                    setTimeout(next, 120);
+                });
+            }
+            next();
+        });
+    },
+
+    minutesLabel: function (ts) {
+        if (!ts) return '—';
+        var d = new Date(ts * 1000);
+        var hh = ('0' + d.getHours()).slice(-2);
+        var mm = ('0' + d.getMinutes()).slice(-2);
+        return hh + ':' + mm;
+    },
+
     ensurePage: function () {
         var me = this;
         if (me.page) return;
@@ -553,6 +1018,10 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
+                {
+                    text: l('Рассчитать'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary',
+                    handler: function () { me.computeLive(); }
+                },
                 {
                     text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
                     handler: function () { me.testSource(); }
