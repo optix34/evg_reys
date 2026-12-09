@@ -5,7 +5,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.0.0',
+    version: '3.0.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -34,6 +34,27 @@ Ext.define('Store.passenger_transit.Module', {
             html: '<div class="pt3-status-inner">' + l('Определяем клиента…') + '</div>'
         });
 
+        me.clientCombo = Ext.create('Ext.form.field.ComboBox', {
+            fieldLabel: l('Клиент'), labelWidth: 55, anchor: '100%', editable: false,
+            emptyText: l('определяется автоматически'),
+            displayField: 'label', valueField: 'id',
+            store: Ext.create('Ext.data.Store', {
+                fields: ['id', 'label'],
+                data: [
+                    { id: '1065', label: '1065 · ЗЕНИТ-АВТОТРАНС' },
+                    { id: '1163', label: '1163 · СЕВТРАНСТРЕСТ' }
+                ]
+            }),
+            listeners: {
+                change: function (f, v) {
+                    if (!v) return;
+                    me.accountId = String(v);
+                    me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + v);
+                    me.updateStatus();
+                }
+            }
+        });
+
         me.startPanel = Ext.create('Ext.panel.Panel', {
             layout: 'fit', border: false, cls: 'pt3-start',
             dockedItems: [{
@@ -52,6 +73,8 @@ Ext.define('Store.passenger_transit.Module', {
                 xtype: 'panel', border: false, bodyPadding: 12, cls: 'pt3-start-body',
                 items: [
                     { xtype: 'component', cls: 'pt3-title', html: l('BLE-отчёт по маршрутам') },
+                    me.clientCombo,
+                    { xtype: 'component', cls: 'pt3-gap', html: '' },
                     me.statusText,
                     {
                         xtype: 'component', cls: 'pt3-hint',
@@ -130,17 +153,28 @@ Ext.define('Store.passenger_transit.Module', {
         });
     },
 
-    findOrgId: function (data) {
-        var found = null;
+    collectOrgIds: function (data) {
+        var ids = [];
         function walk(node) {
-            if (found || !node) return;
+            if (!node) return;
             if (Ext.isArray(node)) { Ext.each(node, walk); return; }
             if (typeof node !== 'object') return;
-            if (node.orgid && !node.parent_id) { found = node.orgid; return; }
+            if (node.orgid && ids.indexOf(String(node.orgid)) < 0) ids.push(String(node.orgid));
             if (Ext.isArray(node.children)) Ext.each(node.children, walk);
         }
         walk(data);
-        return found;
+        return ids;
+    },
+
+    findOrgId: function (data) {
+        var me = this;
+        var ids = me.collectOrgIds(data);
+        me.detectedIds = ids;
+        // приоритет — известный договор, иначе корневой orgid
+        for (var i = 0; i < ids.length; i++) {
+            if (me.CLIENTS[ids[i]]) return ids[i];
+        }
+        return ids.length ? ids[0] : null;
     },
 
     applyClient: function (id) {
@@ -161,10 +195,12 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         if (!me.accountId) return;
         var known = !!me.CLIENTS[me.accountId];
+        var ids = (me.detectedIds || []).join(', ');
         me.statusText.update('<div class="pt3-status-inner">' +
             l('Клиент') + ': <b>' + Ext.String.htmlEncode(me.clientName) + '</b>' +
             ' <span class="pt3-badge">ID ' + me.accountId + '</span>' +
             (known ? '' : ' <span class="pt3-warn">' + l('нет данных отчёта') + '</span>') +
+            (ids ? '<div class="pt3-ids">' + l('orgid из дерева') + ': ' + Ext.String.htmlEncode(ids) + '</div>' : '') +
             '</div>');
     },
 
@@ -196,25 +232,45 @@ Ext.define('Store.passenger_transit.Module', {
         me.detailStore.loadData([]);
         me.reportInfo.update('<div class="pt3-status-inner">' + l('Загрузка отчёта…') + '</div>');
 
-        Ext.Ajax.request({
-            url: me.BASE + 'data/reports/' + me.accountId + '/' + date + '.json?t=' + new Date().getTime(),
-            timeout: 30000,
-            success: function (resp) {
-                var data = null;
-                try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
-                if (!data || !Ext.isArray(data.routes)) {
-                    me.reportInfo.update('<div class="pt3-status-inner pt3-warn">' +
-                        l('Отчёт за эту дату не сформирован') + '</div>');
-                    return;
-                }
-                me.report = data;
-                me.renderReport();
-            },
-            failure: function () {
+        var paths = [
+            me.BASE + 'data/reports/' + me.accountId + '/' + date + '.json',
+            '/store/passenger_transit/data/reports/' + me.accountId + '/' + date + '.json',
+            'data/reports/' + me.accountId + '/' + date + '.json'
+        ];
+        var idx = 0;
+
+        function tryNext(lastError) {
+            if (idx >= paths.length) {
                 me.reportInfo.update('<div class="pt3-status-inner pt3-warn">' +
-                    l('Отчёт за эту дату не сформирован. Выберите другую дату.') + '</div>');
+                    l('Не удалось загрузить отчёт за') + ' ' + date + '.<br>' +
+                    l('Проверено') + ':<br>' + Ext.String.htmlEncode(paths.join('<br>')) +
+                    (lastError ? '<br>' + l('Ответ') + ': ' + Ext.String.htmlEncode(lastError) : '') +
+                    '</div>');
+                return;
             }
-        });
+            var url = paths[idx++];
+            Ext.Ajax.request({
+                url: url + (url.indexOf('?') < 0 ? '?t=' : '&t=') + new Date().getTime(),
+                timeout: 30000,
+                success: function (resp) {
+                    var data = null;
+                    try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
+                    if (!data || !Ext.isArray(data.routes)) {
+                        me.reportInfo.update('<div class="pt3-status-inner pt3-warn">' +
+                            l('Отчёт за эту дату не сформирован') + ' (' + date + ').<br>' +
+                            l('Источник') + ': ' + Ext.String.htmlEncode(url) + '</div>');
+                        return;
+                    }
+                    me.report = data;
+                    me.lastSource = url;
+                    me.renderReport();
+                },
+                failure: function (resp) {
+                    tryNext('HTTP ' + (resp && resp.status ? resp.status : '?') + ' · ' + url);
+                }
+            });
+        }
+        tryNext();
     },
 
     renderReport: function () {
