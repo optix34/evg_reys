@@ -2488,3 +2488,9 @@
     right: 0 !important;
     z-index: 12000 !important;
 }
+
+.pt3-total-row .x-grid-cell {
+    background: #e8eefb !important;
+    border-top: 2px solid #94a8d0 !important;
+    font-weight: 700 !important;
+}

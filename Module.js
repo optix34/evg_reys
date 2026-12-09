@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.8.0',
+    version: '3.9.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -316,7 +316,7 @@ Ext.define('Store.passenger_transit.Module', {
         me.hostEl = null;
 
         me.dateField = Ext.create('Ext.form.field.Date', {
-            fieldLabel: l('Дата'), labelWidth: 45, flex: 1, format: 'Y-m-d',
+            hideLabel: true, flex: 1, format: 'Y-m-d',
             value: new Date(new Date().getTime() - 86400000)
         });
 
@@ -810,7 +810,8 @@ Ext.define('Store.passenger_transit.Module', {
             return { def: r, buses: [], trips: 0 };
         });
 
-        me.showTestResult(l('живой расчёт'), 'получаю список объектов…');
+        if (me.page) me.page.setLoading(l('Расчёт отчёта…'));
+        me.reportInfo.update('');
 
         me.loadVehicles(function (vehs) {
             if (!vehs.length) { me.showTestResult(l('ошибка'), 'нет объектов'); return; }
@@ -818,6 +819,7 @@ Ext.define('Store.passenger_transit.Module', {
             me._cancelLive = false;
 
             function finish() {
+                if (me.page) me.page.setLoading(false);
                 var rows = [];
                 var tB = 0, tT = 0, tP = 0;
                 routes.forEach(function (r) {
@@ -858,19 +860,14 @@ Ext.define('Store.passenger_transit.Module', {
                     })
                 };
                 me.renderReport();
-                me.showTestResult(l('живой расчёт завершён'),
-                    'объектов: ' + vehs.length + ', с метками: ' + done + ', без меток/ошибок: ' + failed +
-                    '\nбортов на маршрутах: ' + tB + ', рейсов: ' + tT + ', план: ' + tP +
-                    (tP ? ', выполнение: ' + (Math.round(tT * 1000 / tP) / 10) + ' %' : ''));
             }
 
             function next() {
                 if (me._cancelLive) return;
                 if (idx >= vehs.length) { finish(); return; }
                 var veh = vehs[idx++];
-                if (idx % 5 === 0) {
-                    me.showTestResult(l('живой расчёт'),
-                        'обработано ' + idx + ' из ' + vehs.length + ' · ' + veh.name);
+                if (idx % 5 === 0 && me.page) {
+                    me.page.setLoading(l('Расчёт: ') + idx + ' / ' + vehs.length + ' · ' + veh.name);
                 }
                 me.fetchVisits(veh, start, stop, function (visits) {
                     if (!visits || !visits.length) { failed++; next(); return; }
@@ -907,7 +904,7 @@ Ext.define('Store.passenger_transit.Module', {
         if (me.page) return;
 
         me.winDate = Ext.create('Ext.form.field.Date', {
-            fieldLabel: l('Дата'), labelWidth: 45, width: 170, format: 'Y-m-d',
+            hideLabel: true, width: 150, format: 'Y-m-d',
             value: me.dateField.getValue() || new Date(),
             listeners: { change: function () { if (me.pageVisible()) me.loadReport(); } }
         });
@@ -966,9 +963,14 @@ Ext.define('Store.passenger_transit.Module', {
                           String(v).replace('.', ',') + ' %</span>';
                   } }
             ],
+            viewConfig: {
+                getRowClass: function (rec) {
+                    return rec.get('isTotal') ? 'pt3-total-row' : '';
+                }
+            },
             listeners: {
                 selectionchange: function (sel, recs) {
-                    if (recs.length) me.selectRoute(recs[0].get('route'));
+                    if (recs.length && !recs[0].get('isTotal')) me.selectRoute(recs[0].get('route'));
                 }
             }
         });
@@ -1013,15 +1015,11 @@ Ext.define('Store.passenger_transit.Module', {
             layout: 'border', border: false, cls: 'pt3-report-page',
             tbar: [
                 me.winDate,
-                { text: l('Построить'), iconCls: 'fa fa-rotate', handler: function () { me.loadReport(); } },
+                { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary', handler: function () { me.computeLive(); } },
                 '-',
                 { text: l('Вчера'), handler: function () { me.shiftDate(-1); } },
                 { text: l('Сегодня'), handler: function () { me.shiftDate(0); } },
                 '->',
-                {
-                    text: l('Рассчитать'), iconCls: 'fa fa-calculator', cls: 'pt-btn-primary',
-                    handler: function () { me.computeLive(); }
-                },
                 {
                     text: l('Проверить источник'), iconCls: 'fa fa-stethoscope',
                     handler: function () { me.testSource(); }
@@ -1090,11 +1088,8 @@ Ext.define('Store.passenger_transit.Module', {
 
         function tryNext(lastError) {
             if (idx >= paths.length) {
-                me.reportInfo.update('<div class="pt3-status-inner pt3-warn">' +
-                    l('Не удалось загрузить отчёт за') + ' ' + date + '.<br>' +
-                    Ext.String.htmlEncode(paths.join(' · ')) +
-                    (lastError ? '<br>' + l('Ответ') + ': ' + Ext.String.htmlEncode(lastError) : '') +
-                    '</div>');
+                // отчёт за дату не сформирован — просто пустые таблицы, без диагностики
+                me.reportInfo.update('');
                 return;
             }
             var url = paths[idx++];
@@ -1105,9 +1100,7 @@ Ext.define('Store.passenger_transit.Module', {
                     var data = null;
                     try { data = Ext.decode(resp.responseText); } catch (e) { data = null; }
                     if (!data || !Ext.isArray(data.routes)) {
-                        me.reportInfo.update('<div class="pt3-status-inner pt3-warn">' +
-                            l('Отчёт за эту дату не сформирован') + ' (' + date + ').<br>' +
-                            Ext.String.htmlEncode(url) + '</div>');
+                        me.reportInfo.update('');
                         return;
                     }
                     me.report = data;
@@ -1144,11 +1137,15 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.routesStore.loadData(rows);
-        me.summaryStore.loadData(rows);
 
-        me.summaryGrid.setTitle(l('Свод') + ' · ' + l('бортов') + ' ' + tB +
-            ' · ' + l('рейсов') + ' ' + tT + ' · ' + l('план') + ' ' + tP +
-            (tP ? ' · ' + l('выполнение') + ' ' + (Math.round(tT * 1000 / tP) / 10) + ' %' : ''));
+        var totalRow = {
+            route: l('ИТОГО'), terminals: '',
+            buses: tB, trips: tT, plan: tP, diff: tT - tP,
+            pct: tP ? Math.round(tT * 1000 / tP) / 10 : null,
+            isTotal: true
+        };
+        me.summaryStore.loadData(rows.concat([totalRow]));
+        me.summaryGrid.setTitle(l('Свод'));
 
         me.reportInfo.update('<div class="pt3-status-inner">' +
             l('Объектов') + ': ' + (rep.vehicles_total || 0) +
