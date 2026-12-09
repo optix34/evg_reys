@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.4.0',
+    version: '3.5.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -64,7 +64,10 @@ Ext.define('Store.passenger_transit.Module', {
                 cls: 'header_tool passenger_transit-header-btn',
                 iconCls: 'fa fa-clipboard-list',
                 tooltip: l('Аналитика: отчёт по маршрутам'),
-                handler: function () { me.openReport(); },
+                handler: function () {
+                    if (me.page && me.page.isVisible && me.page.isVisible()) me.showMap();
+                    else me.openReport();
+                },
                 scope: me
             });
         }
@@ -203,21 +206,45 @@ Ext.define('Store.passenger_transit.Module', {
         if (me.mountMode) return true;
         if (!me.page) return false;
 
-        // 1) вкладка в области карты — страница вместо карты
+        // 1) полноэкранная страница поверх карты и бокового меню (под шапкой PILOT)
+        try {
+            var headerH = 0;
+            try {
+                if (window.skeleton && skeleton.header && skeleton.header.getEl) {
+                    headerH = skeleton.header.getEl().getHeight() || 0;
+                }
+            } catch (e0) { headerH = 0; }
+
+            me.overlayEl = Ext.getBody().createChild({ cls: 'pt3-overlay pt3-overlay-fixed' });
+            me.overlayEl.setStyle('top', headerH + 'px');
+            me.page.render(me.overlayEl);
+            me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+            me.mountMode = 'fixed';
+            me.headerHeight = headerH;
+
+            Ext.EventManager.onWindowResize(function () {
+                if (!me.overlayEl || !me.page) return;
+                me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
+            });
+            return true;
+        } catch (e1) {
+            me.overlayEl = null;
+        }
+
+        // 2) вкладка в области карты
         var mf = null;
-        try { mf = window.skeleton && (skeleton.mapframe || skeleton.map_frame); } catch (e) { mf = null; }
+        try { mf = window.skeleton && (skeleton.mapframe || skeleton.map_frame); } catch (e2) { mf = null; }
         if (mf && mf.add && mf.setActiveTab) {
             try {
-                me.page.closable = false;
                 mf.add(me.page);
                 mf.setActiveTab(me.page);
                 me.mf = mf;
                 me.mountMode = 'mapframe';
                 return true;
-            } catch (e1) { /* дальше */ }
+            } catch (e3) { /* дальше */ }
         }
 
-        // 2) оверлей на месте карты
+        // 3) оверлей на месте карты
         var host = me.getMapHost();
         if (host) {
             try {
@@ -227,17 +254,8 @@ Ext.define('Store.passenger_transit.Module', {
                 me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
                 me.mountMode = 'map';
                 return true;
-            } catch (e2) { me.overlayEl = null; }
+            } catch (e4) { me.overlayEl = null; }
         }
-
-        // 3) фиксированный слой на весь экран
-        try {
-            me.overlayEl = Ext.getBody().createChild({ cls: 'pt3-overlay pt3-overlay-fixed' });
-            me.page.render(me.overlayEl);
-            me.page.setSize(me.overlayEl.getWidth(), me.overlayEl.getHeight());
-            me.mountMode = 'fixed';
-            return true;
-        } catch (e3) { /* ignore */ }
 
         return false;
     },
@@ -398,11 +416,11 @@ Ext.define('Store.passenger_transit.Module', {
 
     showMap: function () {
         var me = this;
+        if (me.overlayEl) me.overlayEl.hide();
         if (me.mountMode === 'mapframe' && me.mf && me.mf.items && me.mf.items.getAt) {
             var first = me.mf.items.getAt(0);
-            if (first && first !== me.page) { me.mf.setActiveTab(first); return; }
+            if (first && first !== me.page) me.mf.setActiveTab(first);
         }
-        if (me.overlayEl) me.overlayEl.hide();
     },
 
     // ------------------------------------------------------------------
