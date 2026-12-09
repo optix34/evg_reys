@@ -5,7 +5,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.0.2',
+    version: '3.0.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -355,7 +355,9 @@ Ext.define('Store.passenger_transit.Module', {
         var route = null;
         Ext.each(me.report.routes, function (r) { if (r.route === routeName) { route = r; return false; } });
         me.selectedRoute = routeName;
-        me.detailGrid.setTitle(l('Детали') + ' · ' + routeName + ' · ' + route.t1 + ' — ' + route.t2);
+        me.detailGrid.setTitle(l('Автобусы') + ' · ' + routeName);
+        me.legsStore.loadData([]);
+        me.legsGrid.setTitle(l('Рейсы') + ' · ' + l('выберите борт'));
 
         var rows = [];
         Ext.each(route.details || [], function (b) {
@@ -364,6 +366,52 @@ Ext.define('Store.passenger_transit.Module', {
             });
         });
         me.detailStore.loadData(rows);
+
+        if (rows.length) {
+            me.detailGrid.getSelectionModel().select(0);
+            me.selectBus(rows[0].plate);
+        }
+    },
+
+    // Рейсы выбранного борта
+    selectBus: function (plate) {
+        var me = this;
+        if (!me.report) return;
+        var route = null;
+        Ext.each(me.report.routes, function (r) { if (r.route === me.selectedRoute) { route = r; return false; } });
+        if (!route) return;
+        var bus = null;
+        Ext.each(route.details || [], function (b) { if (b.plate === plate) { bus = b; return false; } });
+
+        me.legsGrid.setTitle(l('Рейсы') + ' · ' + plate + ' · ' + route.route);
+        if (!bus || !bus.legs) { me.legsStore.loadData([]); return; }
+
+        var rows = [];
+        Ext.each(bus.legs, function (leg) {
+            var side = leg[0];
+            var dep = leg[1], arr = leg[2];
+            var mins = me.minutesBetween(dep, arr);
+            rows.push({
+                route: route.route,
+                plate: plate,
+                from: side === 'A' ? route.t1 : route.t2,
+                to: side === 'A' ? route.t2 : route.t1,
+                dep: dep,
+                arr: arr,
+                minutes: mins
+            });
+        });
+        me.legsStore.loadData(rows);
+    },
+
+    minutesBetween: function (a, b) {
+        function toMin(s) {
+            var p = String(s || '').split(':');
+            return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0);
+        }
+        var d = toMin(b) - toMin(a);
+        if (d < 0) d += 1440;
+        return d;
     },
 
     ensureWindow: function () {
@@ -410,15 +458,47 @@ Ext.define('Store.passenger_transit.Module', {
             }
         });
 
+        me.legsStore = Ext.create('Ext.data.Store', {
+            fields: ['route', 'plate', 'from', 'to', 'dep', 'arr', 'minutes'], data: []
+        });
+
         me.detailGrid = Ext.create('Ext.grid.Panel', {
             store: me.detailStore, border: false, cls: 'pt3-detail-grid',
             title: l('Детали'),
             columns: [
-                { text: l('Гос. номер'), dataIndex: 'plate', width: 130 },
-                { text: l('Рейсов'), dataIndex: 'trips', width: 75, align: 'center' },
-                { text: l('К1 → К2'), dataIndex: 'a2b', width: 80, align: 'center' },
-                { text: l('К2 → К1'), dataIndex: 'b2a', width: 80, align: 'center' },
-                { text: l('Период'), dataIndex: 'period', width: 130 }
+                {
+                    text: l('Гос. номер'), dataIndex: 'plate', flex: 1,
+                    renderer: function (v) {
+                        return '<a href="#" class="pt3-plate-link" onclick="return false;">' +
+                            Ext.String.htmlEncode(v) + '</a>';
+                    }
+                },
+                { text: l('Рейсов'), dataIndex: 'trips', width: 70, align: 'center' },
+                { text: l('К1 → К2'), dataIndex: 'a2b', width: 70, align: 'center' },
+                { text: l('К2 → К1'), dataIndex: 'b2a', width: 70, align: 'center' },
+                { text: l('Период'), dataIndex: 'period', width: 120 }
+            ],
+            listeners: {
+                selectionchange: function (sel, recs) {
+                    if (recs.length) me.selectBus(recs[0].get('plate'));
+                },
+                cellclick: function (grid, td, cellIndex, rec, tr, rowIndex) {
+                    if (cellIndex === 0) me.selectBus(rec.get('plate'));
+                }
+            }
+        });
+
+        me.legsGrid = Ext.create('Ext.grid.Panel', {
+            store: me.legsStore, border: false, cls: 'pt3-legs-grid',
+            title: l('Рейсы'),
+            columns: [
+                { text: l('Маршрут'), dataIndex: 'route', width: 75 },
+                { text: l('Гос. номер'), dataIndex: 'plate', width: 105 },
+                { text: l('Откуда'), dataIndex: 'from', flex: 1 },
+                { text: l('Куда'), dataIndex: 'to', flex: 1 },
+                { text: l('Отправление'), dataIndex: 'dep', width: 95, align: 'center' },
+                { text: l('Прибытие'), dataIndex: 'arr', width: 85, align: 'center' },
+                { text: l('В пути, мин'), dataIndex: 'minutes', width: 90, align: 'center' }
             ]
         });
 
@@ -457,7 +537,16 @@ Ext.define('Store.passenger_transit.Module', {
                     dockedItems: [me.reportTitle, me.reportInfo],
                     items: [
                         { region: 'center', layout: 'fit', border: false, items: [me.summaryGrid] },
-                        { region: 'south', height: 300, split: true, layout: 'fit', border: false, items: [me.detailGrid] }
+                        {
+                            region: 'south', height: 330, split: true, layout: 'border', border: false,
+                            items: [
+                                {
+                                    region: 'west', width: 470, split: true, layout: 'fit',
+                                    border: false, items: [me.detailGrid]
+                                },
+                                { region: 'center', layout: 'fit', border: false, items: [me.legsGrid] }
+                            ]
+                        }
                     ]
                 }
             ]

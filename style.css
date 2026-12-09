@@ -2414,3 +2414,17 @@
 .pt3-window .x-window-body {
     background: var(--pt-bg);
 }
+
+.pt3-plate-link {
+    color: var(--pt-primary);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.pt3-plate-link:hover {
+    text-decoration: underline;
+}
+
+.pt3-legs-grid .x-grid-cell {
+    font-size: 12px;
+}
