@@ -2325,3 +2325,92 @@
     font-size: 12px;
     padding: 16px;
 }
+
+/* ==========================================================================
+   40. МОДУЛЬ ОТЧЁТОВ BLE (v3)
+   ========================================================================== */
+.pt3-start-body {
+    color: var(--pt-text);
+}
+
+.pt3-title {
+    color: var(--pt-text);
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+
+.pt3-status-inner {
+    background: var(--pt-bg-alt);
+    border: 1px solid var(--pt-border);
+    border-radius: var(--pt-radius);
+    color: var(--pt-text);
+    font-size: 12px;
+    line-height: 1.6;
+    padding: 8px 10px;
+}
+
+.pt3-warn {
+    color: #b45309 !important;
+}
+
+.pt3-badge {
+    background: var(--pt-primary-light, #e0edff);
+    border-radius: 10px;
+    color: var(--pt-primary);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 8px;
+}
+
+.pt3-hint {
+    margin-top: 12px;
+}
+
+.pt3-hint-inner {
+    background: var(--pt-info-light);
+    border: 1px solid #bae6fd;
+    border-radius: var(--pt-radius);
+    color: #075985;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 12px;
+}
+
+.pt3-report-head {
+    background: var(--pt-bg-alt);
+    border-bottom: 1px solid var(--pt-border);
+    padding: 8px 12px;
+}
+
+.pt3-report-title {
+    color: var(--pt-text);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.pt3-report-info {
+    background: var(--pt-bg);
+    border-bottom: 1px solid var(--pt-border);
+    padding: 6px 12px;
+}
+
+.pt3-report-info .pt3-status-inner {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+
+.pt3-summary-grid .x-grid-cell,
+.pt3-detail-grid .x-grid-cell,
+.pt3-routes-grid .x-grid-cell {
+    font-size: 12px;
+}
+
+.pt3-west {
+    background: var(--pt-bg-alt);
+}
+
+.pt3-window .x-window-body {
+    background: var(--pt-bg);
+}
