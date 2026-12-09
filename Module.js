@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.9.2',
+    version: '3.9.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -381,7 +381,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.navTab = Ext.create('Pilot.utils.LeftBarPanel', {
-            title: l('Аналитика'),
+            title: l('AI Диспетчер'),
             iconCls: 'fa fa-clipboard-list',
             iconAlign: 'top',
             minimized: false,
@@ -403,7 +403,7 @@ Ext.define('Store.passenger_transit.Module', {
                 xtype: 'button',
                 cls: 'header_tool passenger_transit-header-btn',
                 iconCls: 'fa fa-clipboard-list',
-                tooltip: l('Аналитика: BLE-отчёт по маршрутам'),
+                tooltip: l('AI Диспетчер: отчёт по маршрутам'),
                 handler: function () { skeleton.navigation.setActiveTab(me.navTab); },
                 scope: me
             });
@@ -961,7 +961,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.summaryGrid = Ext.create('Ext.grid.Panel', {
-            store: me.summaryStore, border: false, cls: 'pt3-summary-grid', title: l('Свод'),
+            store: me.summaryStore, border: false, cls: 'pt3-summary-grid',
             columns: [
                 { text: l('Маршрут'), dataIndex: 'route', width: 80 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
@@ -1157,7 +1157,6 @@ Ext.define('Store.passenger_transit.Module', {
             isTotal: true
         };
         me.summaryStore.loadData(rows.concat([totalRow]));
-        me.summaryGrid.setTitle(l('Свод'));
 
         me.reportInfo.update('<div class="pt3-status-inner">' +
             l('Объектов') + ': ' + (rep.vehicles_total || 0) +
