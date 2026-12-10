@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.11.1',
+    version: '3.11.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -149,8 +149,8 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "249"
        },
        "t2": {
-        "name": "Детская поликлиника (ул. Павла Корчагина)",
-        "tag": "289"
+        "name": "Омега",
+        "tag": "18"
        },
        "plan": 120
       },
@@ -269,8 +269,8 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "284"
        },
        "t2": {
-        "name": "Детская поликлиника (ул. Павла Корчагина)",
-        "tag": "289"
+        "name": "Омега",
+        "tag": "18"
        },
        "plan": 90
       },
