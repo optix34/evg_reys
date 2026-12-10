@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.11.3',
+    version: '3.11.4',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -880,10 +880,12 @@ Ext.define('Store.passenger_transit.Module', {
                     var best = null, bestTrips = 0;
                     if (hasPrio) {
                         for (var oi = 0; oi < ordered.length; oi++) {
+                            if (!ordered[oi].def.prio) continue;
                             var oc = me.countRoute(visits, ordered[oi].def);
                             if (oc.trips > 0) { best = { r: ordered[oi], c: oc }; bestTrips = oc.trips; break; }
                         }
-                    } else {
+                    }
+                    if (!best) {
                         routes.forEach(function (r) {
                             var c = me.countRoute(visits, r.def);
                             if (c.trips > bestTrips) { bestTrips = c.trips; best = { r: r, c: c }; }
