@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.11.6',
+    version: '3.12.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -153,6 +153,9 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "290"
        },
        "plan": 120,
+       "mid": [
+        "18"
+       ],
        "prio": 2
       },
       {
@@ -165,7 +168,11 @@ Ext.define('Store.passenger_transit.Module', {
         "name": "Кинотеатр \"Парус\" (ул. Мореходная)",
         "tag": "272"
        },
-       "plan": 50
+       "plan": 50,
+       "mid": [
+        "277",
+        "274"
+       ]
       },
       {
        "n": "№25",
@@ -189,7 +196,10 @@ Ext.define('Store.passenger_transit.Module', {
         "name": "ул. Генерала Жидилова",
         "tag": "284"
        },
-       "plan": 70
+       "plan": 70,
+       "mid": [
+        "252"
+       ]
       },
       {
        "n": "№28",
@@ -274,6 +284,9 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "290"
        },
        "plan": 90,
+       "mid": [
+        "18"
+       ],
        "prio": 1
       },
       {
@@ -785,11 +798,22 @@ Ext.define('Store.passenger_transit.Module', {
         });
         var a2b = 0, b2a = 0, legs = [];
         for (var i = 1; i < events.length; i++) {
+            if (events[i].ts - events[i - 1].ts > 7200) continue;   // > 2 ч — артефакт
             if (events[i - 1].side === 'A') a2b++; else b2a++;
             legs.push([events[i - 1].side, events[i - 1].ts, events[i].ts]);
         }
         return { trips: legs.length, a2b: a2b, b2a: b2a, legs: legs,
                  first: legs.length ? legs[0][1] : 0, last: legs.length ? legs[legs.length - 1][2] : 0 };
+    },
+
+    // сколько раз машина читала промежуточные метки маршрута в окне рейса
+    midSupport: function (visits, mids, dep, arr) {
+        if (!mids || !mids.length) return 0;
+        var n = 0, win = 45 * 60;
+        Ext.each(visits, function (v) {
+            if (mids.indexOf(String(v.tag)) >= 0 && v.ts >= dep - win && v.ts <= arr + win) n++;
+        });
+        return n;
     },
 
     computeLive: function () {
@@ -822,7 +846,7 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.loadVehicles(function (vehs) {
             if (!vehs.length) { me.showTestResult(l('ошибка'), 'нет объектов'); return; }
-            var idx = 0, done = 0, failed = 0;
+            var idx = 0, done = 0, failed = 0, multiCount = 0;
             me._cancelLive = false;
 
             function finish() {
@@ -878,27 +902,59 @@ Ext.define('Store.passenger_transit.Module', {
                 }
                 me.fetchVisits(veh, start, stop, function (visits) {
                     if (!visits || !visits.length) { failed++; next(); return; }
-                    done++;
-                    var best = null, bestTrips = 0;
-                    if (hasPrio) {
-                        for (var oi = 0; oi < ordered.length; oi++) {
-                            if (!ordered[oi].def.prio) continue;
-                            var oc = me.countRoute(visits, ordered[oi].def);
-                            if (oc.trips > 0) { best = { r: ordered[oi], c: oc }; bestTrips = oc.trips; break; }
+                    // смены маршрутов: каждый рейс относится к своему маршруту,
+                    // при перекрытии выигрывает маршрут с промежуточными метками
+                    var cand = [];
+                    routes.forEach(function (r) {
+                        var c = me.countRoute(visits, r.def);
+                        Ext.each(c.legs || [], function (leg) {
+                            cand.push({
+                                dep: leg[1], arr: leg[2], side: leg[0], r: r,
+                                mid: me.midSupport(visits, r.def.mid, leg[1], leg[2]),
+                                prio: r.def.prio || 999
+                            });
+                        });
+                    });
+                    if (cand.length) {
+                        cand.sort(function (x, y) {
+                            if (x.dep !== y.dep) return x.dep - y.dep;
+                            if (y.mid !== x.mid) return y.mid - x.mid;
+                            return x.prio - y.prio;
+                        });
+                        var accepted = [], lastEnd = -1e12;
+                        Ext.each(cand, function (c) {
+                            if (c.dep >= lastEnd - 120) { accepted.push(c); lastEnd = c.arr; return; }
+                            if (!accepted.length) return;
+                            var prev = accepted[accepted.length - 1];
+                            var better = (c.mid > prev.mid) || (c.mid === prev.mid && c.prio < prev.prio);
+                            if (better && c.r !== prev.r) {
+                                accepted.pop();
+                                accepted.push(c);
+                                lastEnd = accepted[accepted.length - 1].arr;
+                            }
+                        });
+                        if (accepted.length) {
+                            done++;
+                            var byRoute = [];
+                            Ext.each(accepted, function (c) {
+                                var slot = null;
+                                Ext.each(byRoute, function (x) { if (x.r === c.r) { slot = x; return false; } });
+                                if (!slot) { slot = { r: c.r, legs: [] }; byRoute.push(slot); }
+                                slot.legs.push(c);
+                            });
+                            if (byRoute.length > 1) multiCount++;
+                            Ext.each(byRoute, function (slot) {
+                                var legs = slot.legs;
+                                slot.r.buses.push({
+                                    plate: veh.name, trips: legs.length,
+                                    a2b: legs.filter(function (l) { return l.side === 'A'; }).length,
+                                    b2a: legs.filter(function (l) { return l.side === 'B'; }).length,
+                                    first: legs[0].dep, last: legs[legs.length - 1].arr,
+                                    legs: legs.map(function (l) { return [l.side, l.dep, l.arr]; })
+                                });
+                                slot.r.trips += legs.length;
+                            });
                         }
-                    }
-                    if (!best) {
-                        routes.forEach(function (r) {
-                            var c = me.countRoute(visits, r.def);
-                            if (c.trips > bestTrips) { bestTrips = c.trips; best = { r: r, c: c }; }
-                        });
-                    }
-                    if (best && bestTrips > 0) {
-                        best.r.buses.push({
-                            plate: veh.name, trips: best.c.trips, a2b: best.c.a2b, b2a: best.c.b2a,
-                            first: best.c.first, last: best.c.last, legs: best.c.legs
-                        });
-                        best.r.trips += best.c.trips;
                     }
                     setTimeout(next, 120);
                 });
