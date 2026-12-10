@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.12.1',
+    version: '3.12.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -61,6 +61,10 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "277"
        },
        "plan": 60,
+       "mid": [
+        "273",
+        "274"
+       ],
        "prio": 2
       },
       {
@@ -113,6 +117,10 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "302"
        },
        "plan": 60,
+       "mid": [
+        "283",
+        "258"
+       ],
        "prio": 6
       },
       {
@@ -126,6 +134,9 @@ Ext.define('Store.passenger_transit.Module', {
         "tag": "297"
        },
        "plan": 110,
+       "mid": [
+        "300"
+       ],
        "prio": 1
       }
      ],
