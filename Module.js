@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.12.4',
+    version: '3.12.6',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -342,7 +342,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "45",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "с. Фронтовое (ул. 345-й дивизии)",
@@ -354,7 +354,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "49",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "ул. Загордянского",
@@ -366,7 +366,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "51",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "с. Дальнее",
@@ -378,7 +378,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "51А",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "ул. Симиренко",
@@ -390,7 +390,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "52А",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "п. Любимовка",
@@ -402,7 +402,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "55",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "ул. Загордянского",
@@ -429,7 +429,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "62",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "Станция \"Мекензиевы горы\"",
@@ -441,7 +441,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "106",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "ГРЭС",
@@ -453,7 +453,7 @@ Ext.define('Store.passenger_transit.Module', {
        "n": "127",
        "t1": {
         "name": "пл. Захарова",
-        "tag": "237"
+        "tag": "222"
        },
        "t2": {
         "name": "5-й км Балаклавского шоссе (Платформа № 16, Пригород)",
@@ -465,8 +465,9 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     CLIENTS: {
-        '1065': { name: 'ЗЕНИТ-АВТОТРАНС' },
-        '1163': { name: 'СЕВТРАНСТРЕСТ' }
+        "1065": { name: "ЗЕНИТ-АВТОТРАНС" },
+        "1163": { name: "СЕВТРАНСТРЕСТ" },
+        "1034": { name: "МАГИСТРАЛЬ-ЮГ" }
     },
 
     initModule: function () {
