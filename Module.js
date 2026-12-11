@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.12.6',
+    version: '3.13.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1040,6 +1040,7 @@ Ext.define('Store.passenger_transit.Module', {
                     })
                 };
                 me.renderReport();
+                if (me.plateFilter && String(me.plateFilter.getValue() || '').trim()) me.applyFilter();
             }
 
             function next() {
@@ -1335,7 +1336,7 @@ Ext.define('Store.passenger_transit.Module', {
     // Выгрузка текущего отчёта в Excel (оформленный .xlsx)
     exportExcel: function () {
         var me = this;
-        var rep = me.report;
+        var rep = me.viewReport || me.report;
         if (!rep) { Ext.Msg.alert(l('Нет данных'), l('Сначала постройте отчёт кнопкой «Построить»')); return; }
 
         var sumRows = [[l('Маршрут'), l('Конечная 1'), l('Конечная 2'), l('Бортов'), l('Рейсов'),
@@ -1454,6 +1455,16 @@ Ext.define('Store.passenger_transit.Module', {
             }
         });
 
+        me.plateFilter = Ext.create('Ext.form.field.Text', {
+            width: 190, emptyText: l('Гос. номер'),
+            triggers: {
+                clear: { cls: 'x-form-clear-trigger', handler: function (f) { f.setValue(''); } }
+            },
+            listeners: {
+                change: function () { me.applyFilter(); }
+            }
+        });
+
         me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
@@ -1560,6 +1571,7 @@ Ext.define('Store.passenger_transit.Module', {
             layout: 'border', border: false, cls: 'pt3-report-page',
             tbar: [
                 me.winDate,
+                me.plateFilter,
                 { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build', handler: function () { me.computeLive(); } },
                 { text: l('Сохранить в Excel'), iconCls: 'fa fa-file-excel', handler: function () { me.exportExcel(); } },
                 '->',
@@ -1656,8 +1668,43 @@ Ext.define('Store.passenger_transit.Module', {
 
     renderReport: function () {
         var me = this;
-        var rep = me.report;
-        if (!rep) return;
+        if (!me.report) return;
+        me.renderData(me.report);
+    },
+
+    // оставляет только машины, подходящие под фильтр (и маршруты, где они работали)
+    applyFilter: function () {
+        var me = this;
+        if (!me.report || !me.page) return;
+        var q = me.plateFilter ? String(me.plateFilter.getValue() || '') : '';
+        q = q.toUpperCase().replace(/\s+/g, '');
+        if (!q) { me.renderData(me.report); return; }
+
+        var routes = [];
+        Ext.each(me.report.routes || [], function (r) {
+            var buses = [];
+            Ext.each(r.details || [], function (b) {
+                var p = String(b.plate || '').toUpperCase().replace(/\s+/g, '');
+                if (p.indexOf(q) >= 0) buses.push(b);
+            });
+            if (!buses.length) return;
+            var trips = 0;
+            Ext.each(buses, function (b) { trips += b.trips; });
+            routes.push({
+                route: r.route, t1: r.t1, t2: r.t2,
+                buses: buses.length, trips: trips, plan: r.plan || 0, details: buses
+            });
+        });
+
+        me.renderData({
+            client: me.report.client, date: me.report.date, routes: routes,
+            vehicles_total: me.report.vehicles_total,
+            vehicles_with_reads: me.report.vehicles_with_reads,
+            vehicles_no_reader: me.report.vehicles_no_reader
+        });
+    },
+
+    renderData: function (rep) {
 
         me.reportTitle.update('<div class="pt3-report-title">' +
             Ext.String.htmlEncode(rep.client || me.clientName) + ' · ' + rep.date + '</div>');
@@ -1697,9 +1744,10 @@ Ext.define('Store.passenger_transit.Module', {
 
     selectRoute: function (routeName) {
         var me = this;
-        if (!me.report) return;
+        var src = me.viewReport || me.report;
+        if (!src) return;
         var route = null;
-        Ext.each(me.report.routes, function (r) { if (r.route === routeName) { route = r; return false; } });
+        Ext.each(src.routes, function (r) { if (r.route === routeName) { route = r; return false; } });
         if (!route) return;
 
         me.selectedRoute = routeName;
@@ -1720,9 +1768,10 @@ Ext.define('Store.passenger_transit.Module', {
 
     selectBus: function (plate) {
         var me = this;
-        if (!me.report) return;
+        var src = me.viewReport || me.report;
+        if (!src) return;
         var route = null;
-        Ext.each(me.report.routes, function (r) { if (r.route === me.selectedRoute) { route = r; return false; } });
+        Ext.each(src.routes, function (r) { if (r.route === me.selectedRoute) { route = r; return false; } });
         if (!route) return;
         var bus = null;
         Ext.each(route.details || [], function (b) { if (b.plate === plate) { bus = b; return false; } });
