@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.13.2',
+    version: '3.13.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1482,14 +1482,19 @@ Ext.define('Store.passenger_transit.Module', {
         });
 
         me.routesGrid = Ext.create('Ext.grid.Panel', {
-            store: me.routesStore, border: false, cls: 'pt3-routes-grid', title: l('Маршруты клиента'),
-            tbar: [
-                {
-                    text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build',
+            store: me.routesStore, border: false, cls: 'pt3-routes-grid',
+            header: {
+                title: l('Маршруты клиента'),
+                items: [{
+                    xtype: 'button',
+                    text: l('Построить'),
+                    iconCls: 'fa fa-calculator',
+                    cls: 'pt3-btn-build',
+                    scale: 'small',
+                    margin: '0 10 0 0',
                     handler: function () { me.computeLive(); }
-                },
-                '->'
-            ],
+                }]
+            },
             columns: [
                 { text: l('№'), dataIndex: 'route', width: 55 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
