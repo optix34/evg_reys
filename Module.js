@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.13.1',
+    version: '3.13.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1483,6 +1483,13 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.routesGrid = Ext.create('Ext.grid.Panel', {
             store: me.routesStore, border: false, cls: 'pt3-routes-grid', title: l('Маршруты клиента'),
+            tbar: [
+                {
+                    text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build',
+                    handler: function () { me.computeLive(); }
+                },
+                '->'
+            ],
             columns: [
                 { text: l('№'), dataIndex: 'route', width: 55 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
@@ -1572,14 +1579,13 @@ Ext.define('Store.passenger_transit.Module', {
             tbar: [
                 me.winDate,
                 me.plateFilter,
-                { text: l('Построить'), iconCls: 'fa fa-calculator', cls: 'pt3-btn-build', handler: function () { me.computeLive(); } },
-                { text: l('Сохранить в Excel'), iconCls: 'fa fa-file-excel', handler: function () { me.exportExcel(); } },
+                { text: l('Excel'), iconCls: 'fa fa-file-excel', handler: function () { me.exportExcel(); } },
                 '->',
                 { xtype: 'tbtext', cls: 'pt-version', text: 'v' + me.version }
             ],
             items: [
                 {
-                    region: 'west', width: 400, split: true, layout: 'fit', border: false,
+                    region: 'west', width: 480, split: true, layout: 'fit', border: false,
                     cls: 'pt3-west', items: [me.routesGrid]
                 },
                 {
