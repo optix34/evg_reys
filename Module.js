@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.13.0',
+    version: '3.13.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1705,6 +1705,10 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     renderData: function (rep) {
+        var me = this;
+        me.viewReport = rep;
+
+        if (!me.reportTitle) return;
 
         me.reportTitle.update('<div class="pt3-report-title">' +
             Ext.String.htmlEncode(rep.client || me.clientName) + ' · ' + rep.date + '</div>');
