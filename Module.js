@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.13.3',
+    version: '3.14.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1414,8 +1414,6 @@ Ext.define('Store.passenger_transit.Module', {
         me.legsStore.loadData([]);
         me.report = null;
         me.selectedRoute = null;
-        me.reportTitle.update('<div class=pt3-report-title>' +
-            Ext.String.htmlEncode(me.clientName || '') + ' · ' + me.dateIso() + '</div>');
         me.reportInfo.update('');
         me.detailGrid.setTitle(l('Автобусы'));
         me.legsGrid.setTitle(l('Рейсы'));
@@ -1465,7 +1463,6 @@ Ext.define('Store.passenger_transit.Module', {
             }
         });
 
-        me.reportTitle = Ext.create('Ext.Component', { cls: 'pt3-report-head', html: '' });
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
         me.routesStore = Ext.create('Ext.data.Store', {
@@ -1595,7 +1592,7 @@ Ext.define('Store.passenger_transit.Module', {
                 },
                 {
                     region: 'center', layout: 'border', border: false, cls: 'pt3-center',
-                    dockedItems: [me.reportTitle, me.reportInfo],
+                    dockedItems: [me.reportInfo],
                     items: [
                         { region: 'center', layout: 'fit', border: false, items: [me.summaryGrid] },
                         {
@@ -1633,8 +1630,6 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         if (!me.page) return;
         var date = me.dateIso();
-        me.reportTitle.update('<div class="pt3-report-title">' +
-            Ext.String.htmlEncode(me.clientName || '') + ' · ' + date + '</div>');
         me.summaryStore.loadData([]);
         me.detailStore.loadData([]);
         me.legsStore.loadData([]);
@@ -1719,10 +1714,7 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         me.viewReport = rep;
 
-        if (!me.reportTitle) return;
-
-        me.reportTitle.update('<div class="pt3-report-title">' +
-            Ext.String.htmlEncode(rep.client || me.clientName) + ' · ' + rep.date + '</div>');
+        if (!me.reportInfo) return;
 
         var rows = [];
         var tB = 0, tT = 0, tP = 0;
@@ -1746,9 +1738,12 @@ Ext.define('Store.passenger_transit.Module', {
         me.summaryStore.loadData(rows.concat([totalRow]));
 
         me.reportInfo.update('<div class="pt3-status-inner">' +
+            '<span class="pt3-report-title-inline">' +
+            Ext.String.htmlEncode(rep.client || me.clientName || '') + ' · ' +
+            Ext.String.htmlEncode(rep.date || me.dateIso()) + '</span> · ' +
             l('Объектов') + ': ' + (rep.vehicles_total || 0) +
-            ' · ' + l('со считыванием') + ': ' + (rep.vehicles_with_reads || 0) +
-            ' · ' + l('без считывателя') + ': ' + (rep.vehicles_no_reader || 0) +
+            ' · ' + l('На маршруте') + ': ' + (rep.vehicles_with_reads || 0) +
+            ' · ' + l('Не задействованы') + ': ' + (rep.vehicles_no_reader || 0) +
             '</div>');
 
         if (rows.length) {
