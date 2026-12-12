@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.14.1',
+    version: '3.15.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -660,6 +660,9 @@ Ext.define('Store.passenger_transit.Module', {
         me.clientName = '';
         me.report = null;
         me.page = null;
+        me.tabs = [];
+        me.activeTabId = null;
+        me.tabSeq = 1;
         me.hostEl = null;
 
         me.dateField = Ext.create('Ext.form.field.Date', {
@@ -689,6 +692,7 @@ Ext.define('Store.passenger_transit.Module', {
             listeners: {
                 change: function (f, v) {
                     if (!v) return;
+                    if (me.accountId && me.accountId !== String(v)) me.resetTabs();
                     me.accountId = String(v);
                     me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + v);
                     me.updateStatus();
@@ -841,7 +845,9 @@ Ext.define('Store.passenger_transit.Module', {
 
     applyClient: function (id) {
         var me = this;
+        var changed = me.accountId && me.accountId !== String(id);
         me.accountId = String(id);
+        if (changed) me.resetTabs();
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
         me.updateStatus();
         me.renderRoutesBase();
@@ -871,6 +877,108 @@ Ext.define('Store.passenger_transit.Module', {
     // ------------------------------------------------------------------
     // Страница
     // ------------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Вкладки отчётов
+    // ------------------------------------------------------------------
+    tabByDate: function (date) {
+        var found = null;
+        Ext.each(this.tabs, function (t) { if (t.date === date) { found = t; return false; } });
+        return found;
+    },
+
+    currentTab: function () {
+        var me = this;
+        var found = null;
+        Ext.each(me.tabs, function (t) { if (t.id === me.activeTabId) { found = t; return false; } });
+        return found;
+    },
+
+    tabTitle: function (date) {
+        var p = String(date).split('-');
+        return l('Отчёт') + ' · ' + p[2] + '.' + p[1] + '.' + p[0];
+    },
+
+    renderTabs: function () {
+        var me = this;
+        if (!me.tabStrip) return;
+        if (!me.tabs.length) { me.tabStrip.update(''); return; }
+
+        var html = '';
+        Ext.each(me.tabs, function (t) {
+            html += '<div class="pt3-tab' + (t.id === me.activeTabId ? ' pt3-tab-active' : '') +
+                '" data-tab="' + t.id + '">' +
+                '<span class="pt3-tab-title">' + Ext.String.htmlEncode(me.tabTitle(t.date)) + '</span>' +
+                '<span class="pt3-tab-x" data-close="' + t.id + '">✕</span></div>';
+        });
+        me.tabStrip.update('<div class="pt3-tabs-inner">' + html + '</div>');
+
+        var el = me.tabStrip.getEl();
+        if (el && !me._tabsBound) {
+            me._tabsBound = true;
+            el.on('click', function (e, target) {
+                var closeId = target.getAttribute('data-close');
+                if (closeId) { me.closeTab(parseInt(closeId, 10)); return; }
+                var cur = target;
+                while (cur && cur !== el.dom && !cur.getAttribute('data-tab')) cur = cur.parentNode;
+                if (cur && cur !== el.dom) me.activateTab(parseInt(cur.getAttribute('data-tab'), 10));
+            });
+        }
+    },
+
+    createTab: function (date) {
+        var me = this;
+        var existing = me.tabByDate(date);
+        if (existing) return existing;
+        if (me.tabs.length >= 5) {
+            Ext.Msg.alert(l('Лимит вкладок'), l('Открыто уже 5 отчётов. Закройте одну из вкладок.'));
+            return null;
+        }
+        var tab = { id: me.tabSeq++, date: date, filter: '', report: null, view: null };
+        me.tabs.push(tab);
+        me.activeTabId = tab.id;
+        me.renderTabs();
+        return tab;
+    },
+
+    activateTab: function (id) {
+        var me = this;
+        me.activeTabId = id;
+        var tab = me.currentTab();
+        me.renderTabs();
+        if (!tab) { me.clearReport(); return; }
+        if (tab.filter !== undefined && me.plateFilter) me.plateFilter.setValue(tab.filter || '');
+        if (tab.report) {
+            me.report = tab.report;
+            me.renderData(tab.view || tab.report);
+        } else {
+            me.clearReport();
+        }
+    },
+
+    closeTab: function (id) {
+        var me = this;
+        var idx = -1;
+        Ext.each(me.tabs, function (t, i) { if (t.id === id) { idx = i; return false; } });
+        if (idx < 0) return;
+        me.tabs.splice(idx, 1);
+        if (me.activeTabId === id) {
+            var next = me.tabs[idx] || me.tabs[idx - 1] || null;
+            me.activeTabId = next ? next.id : null;
+        }
+        me.renderTabs();
+        if (me.activeTabId) me.activateTab(me.activeTabId);
+        else { me.report = null; me.clearReport(); }
+    },
+
+    resetTabs: function () {
+        var me = this;
+        me.tabs = [];
+        me.activeTabId = null;
+        me.report = null;
+        me.renderTabs();
+        me.clearReport();
+    },
+
     openReport: function () {
         var me = this;
         me.ensurePage();
@@ -1157,6 +1265,11 @@ Ext.define('Store.passenger_transit.Module', {
             return;
         }
         var date = me.dateIso();
+        var openTab = me.tabByDate(date);
+        if (openTab) { me.activateTab(openTab.id); return; }
+        var tab = me.createTab(date);
+        if (!tab) return;
+        me.clearReport();
         var p = String(date).split('-');
         var start = Math.floor(new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10), 0, 0, 0).getTime() / 1000);
         var stop = start + 86359;
@@ -1222,6 +1335,8 @@ Ext.define('Store.passenger_transit.Module', {
                         };
                     })
                 };
+                var doneTab = me.currentTab();
+                if (doneTab) doneTab.report = me.report;
                 me.renderReport();
                 if (me.plateFilter && String(me.plateFilter.getValue() || '').trim()) me.applyFilter();
             }
@@ -1648,6 +1763,8 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.reportInfo = Ext.create('Ext.Component', { cls: 'pt3-report-info', html: '' });
 
+        me.tabStrip = Ext.create('Ext.Component', { cls: 'pt3-tabs', html: '' });
+
         me.routesStore = Ext.create('Ext.data.Store', {
             fields: ['route', 'terminals', 'tag1', 'tag2'], data: []
         });
@@ -1775,7 +1892,7 @@ Ext.define('Store.passenger_transit.Module', {
                 },
                 {
                     region: 'center', layout: 'border', border: false, cls: 'pt3-center',
-                    dockedItems: [me.reportInfo],
+                    dockedItems: [me.tabStrip, me.reportInfo],
                     items: [
                         { region: 'center', layout: 'fit', border: false, items: [me.summaryGrid] },
                         {
@@ -1866,6 +1983,8 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         if (!me.report || !me.page) return;
         var q = me.plateFilter ? String(me.plateFilter.getValue() || '') : '';
+        var tab = me.currentTab();
+        if (tab) tab.filter = q;
         q = q.toUpperCase().replace(/\s+/g, '');
         if (!q) { me.renderData(me.report); return; }
 
@@ -1896,6 +2015,8 @@ Ext.define('Store.passenger_transit.Module', {
     renderData: function (rep) {
         var me = this;
         me.viewReport = rep;
+        var tab = me.currentTab();
+        if (tab) { tab.view = rep; if (!tab.filter) tab.report = tab.report || rep; }
 
         if (!me.reportInfo) return;
 

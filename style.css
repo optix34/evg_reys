@@ -2517,3 +2517,52 @@
 .pt3-btn-build.x-btn-over {
     background: #125e9e !important;
 }
+
+/* Вкладки отчётов */
+.pt3-tabs {
+    background: #e9eef7;
+    border-bottom: 1px solid var(--pt-border);
+    padding: 6px 8px 0 !important;
+}
+
+.pt3-tabs-inner {
+    display: flex;
+    gap: 2px;
+    align-items: flex-end;
+    overflow-x: auto;
+}
+
+.pt3-tab {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 13px;
+    background: #dde5f2;
+    border: 1px solid var(--pt-border);
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    color: var(--pt-text-muted);
+    cursor: pointer;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.pt3-tab:hover {
+    background: #e7eefa;
+}
+
+.pt3-tab-active {
+    background: #ffffff;
+    color: var(--pt-text);
+    font-weight: 700;
+}
+
+.pt3-tab-x {
+    color: #93a1b5;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pt3-tab-x:hover {
+    color: #b91c1c;
+}
