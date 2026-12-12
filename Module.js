@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.0',
+    version: '3.15.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -901,7 +901,12 @@ Ext.define('Store.passenger_transit.Module', {
     renderTabs: function () {
         var me = this;
         if (!me.tabStrip) return;
-        if (!me.tabs.length) { me.tabStrip.update(''); return; }
+        if (!me.tabs.length) {
+            me.tabStrip.update('');
+            me.tabStrip.setVisible(false);
+            return;
+        }
+        me.tabStrip.setVisible(true);
 
         var html = '';
         Ext.each(me.tabs, function (t) {
