@@ -2566,3 +2566,69 @@
 .pt3-tab-x:hover {
     color: #b91c1c;
 }
+
+/* Вкладки отчётов — современный стиль PILOT */
+.pt3-tabs {
+    background: #eef2f9;
+    border-bottom: 1px solid #d8e0ec;
+    padding: 8px 10px 0 !important;
+}
+
+.pt3-tabs-inner {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+    overflow-x: auto;
+    padding-bottom: 0;
+}
+
+.pt3-tab {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    background: #e3eaf6;
+    border: 1px solid #d3dcec;
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    color: #5b6b82;
+    cursor: pointer;
+    font-size: 12.5px;
+    white-space: nowrap;
+    transition: background .12s ease, color .12s ease;
+}
+
+.pt3-tab:hover {
+    background: #edf3fc;
+    color: #2c3e57;
+}
+
+.pt3-tab-active {
+    background: #ffffff;
+    border-color: #cfd9ea;
+    box-shadow: 0 -2px 8px rgba(22, 115, 193, .12);
+    color: #14213d;
+    font-weight: 700;
+    padding-bottom: 9px;
+}
+
+.pt3-tab-title {
+    letter-spacing: .1px;
+}
+
+.pt3-tab-x {
+    align-items: center;
+    border-radius: 50%;
+    color: #9aa7ba;
+    cursor: pointer;
+    display: inline-flex;
+    font-weight: 700;
+    height: 18px;
+    justify-content: center;
+    width: 18px;
+}
+
+.pt3-tab-x:hover {
+    background: #fde8e8;
+    color: #b91c1c;
+}

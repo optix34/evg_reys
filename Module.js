@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.1',
+    version: '3.15.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -994,7 +994,8 @@ Ext.define('Store.passenger_transit.Module', {
         }
         me.overlayEl.show();
         me.renderRoutesBase();
-        me.clearReport();
+        if (me.activeTabId && me.currentTab()) me.activateTab(me.activeTabId);
+        else me.clearReport();
         if (!me.accountId) { me.pendingOpen = true; me.detectClient(); }
     },
 
@@ -2047,9 +2048,6 @@ Ext.define('Store.passenger_transit.Module', {
         me.summaryStore.loadData(rows.concat([totalRow]));
 
         me.reportInfo.update('<div class="pt3-status-inner">' +
-            '<span class="pt3-report-title-inline">' +
-            Ext.String.htmlEncode(rep.client || me.clientName || '') + ' · ' +
-            Ext.String.htmlEncode(rep.date || me.dateIso()) + '</span> · ' +
             l('Объектов') + ': ' + (rep.vehicles_total || 0) +
             ' · ' + l('На маршруте') + ': ' + (rep.vehicles_with_reads || 0) +
             ' · ' + l('Не задействованы') + ': ' + (rep.vehicles_no_reader || 0) +
