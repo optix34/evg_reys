@@ -2632,3 +2632,22 @@
     background: #fde8e8;
     color: #b91c1c;
 }
+
+/* вкладки: без подсветки фоном, первая вкладка по левому краю */
+.pt3-tabs {
+    padding-left: 0 !important;
+}
+
+.pt3-tabs-inner {
+    padding-left: 0;
+}
+
+.pt3-tab:hover {
+    background: #e3eaf6;
+    color: #5b6b82;
+}
+
+.pt3-tab-active:hover {
+    background: #ffffff;
+    color: #14213d;
+}

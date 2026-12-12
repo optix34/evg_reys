@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.2',
+    version: '3.15.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1747,7 +1747,7 @@ Ext.define('Store.passenger_transit.Module', {
             hideLabel: true, width: 150, format: 'Y-m-d',
             value: me.dateField.getValue() || new Date(),
             listeners: {
-                change: function () { if (me.pageVisible()) { me.clearReport(); me.renderRoutesBase(); } },
+                change: function () { if (me.pageVisible()) me.renderRoutesBase(); },
                 expand: function (f) {
                     try {
                         var pk = f.getPicker && f.getPicker();
