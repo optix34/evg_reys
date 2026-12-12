@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>AI Диспетчер — макет страницы с вкладками (модуль не изменён)</title>
+<style>
+  :root { --blue:#1673c1; --blue-dark:#125e9e; --bg:#f5f7fb; --line:#d8e0ec; --text:#1f2937; --muted:#64748b; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin:0; background:var(--bg); font:13px/1.45 "Segoe UI",Arial,sans-serif; color:var(--text); display:flex; flex-direction:column; }
+
+  .pilot-head { display:flex; align-items:center; gap:14px; padding:8px 14px; background:#fff; border-bottom:1px solid var(--line); }
+  .pilot-head .logo { font-weight:800; color:var(--blue); letter-spacing:.5px; font-size:15px; }
+  .pilot-head nav { display:flex; gap:14px; color:var(--muted); font-size:12px; }
+  .pilot-head nav b { color:var(--text); }
+
+  .toolbar { display:flex; align-items:center; gap:8px; padding:8px 12px; background:#fff; border-bottom:1px solid var(--line); }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:4px; padding:6px 12px; cursor:pointer; font:inherit; }
+  .btn:hover { background:#eef3fb; }
+  .btn.primary { background:var(--blue); border-color:var(--blue-dark); color:#fff; font-weight:600; }
+  .btn.primary:hover { background:var(--blue-dark); }
+  .btn.small { padding:4px 10px; font-size:12px; }
+  .input { border:1px solid var(--line); border-radius:4px; padding:6px 8px; font:inherit; }
+  .ver { margin-left:auto; color:#94a3b8; font-size:11px; }
+
+  .body { flex:1; display:flex; min-height:0; }
+
+  .left { width:480px; min-width:340px; background:#fff; border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  .left .hd { display:flex; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line); background:#f5f7fb; font-weight:700; }
+  .left .hd .btn { margin-left:auto; }
+  .left .grid { overflow:auto; flex:1; }
+  table { width:100%; border-collapse:collapse; background:#fff; }
+  th { background:#1f4e79; color:#fff; font-weight:600; text-align:left; padding:7px 8px; font-size:12px; position:sticky; top:0; }
+  td { border-bottom:1px solid #e6ecf5; padding:6px 8px; }
+  td.num { text-align:center; color:#334155; }
+  tr.sel td { background:#e8f1fb; }
+
+  .right { flex:1; min-width:0; display:flex; flex-direction:column; }
+
+  .tabsbar { display:flex; align-items:flex-end; gap:2px; padding:6px 10px 0; background:#e9eef7; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tab { display:flex; align-items:center; gap:10px; padding:7px 13px; background:#dde5f2; border:1px solid var(--line); border-bottom:none; border-radius:6px 6px 0 0; color:var(--muted); cursor:pointer; white-space:nowrap; font-size:12px; }
+  .tab.active { background:#fff; color:var(--text); font-weight:700; }
+  .tab .x { color:#93a1b5; font-weight:700; }
+  .tab .x:hover { color:#b91c1c; }
+
+  .report { flex:1; min-height:0; padding:10px 12px; overflow:auto; background:var(--bg); }
+  .info { background:#f8fafc; border:1px solid var(--line); border-radius:4px; padding:7px 10px; margin-bottom:10px; color:#334155; }
+  .info b { color:var(--text); }
+
+  .split { display:flex; gap:10px; margin-top:10px; }
+  .split .pane { flex:1; min-width:0; background:#fff; border:1px solid var(--line); }
+  .pane .pane-hd { padding:7px 10px; border-bottom:1px solid var(--line); background:#f5f7fb; font-weight:700; font-size:12px; }
+  .pane .pane-bd { max-height:260px; overflow:auto; }
+
+  tr.total td { background:#d9e2f3; font-weight:700; }
+  .neg { color:#b91c1c; font-weight:700; }
+  .pos { color:#15803d; font-weight:700; }
+  .hint { color:var(--muted); padding:40px; text-align:center; }
+  .empty { color:var(--muted); padding:24px; text-align:center; }
+</style>
+</head>
+<body>
+
+<div class="pilot-head">
+  <div class="logo">PILOT</div>
+  <nav><span>Основные</span><span>История</span><span>Отчёты</span><span>Договор</span><span>Рейсы</span><b>AI Диспетчер</b></nav>
+</div>
+
+<div class="toolbar">
+  <input class="input" type="date" id="date" value="2026-12-12">
+  <input class="input" type="text" id="plate" placeholder="Гос. номер" style="width:170px">
+  <button class="btn" onclick="alert('Выгрузка активной вкладки в Excel')">Excel</button>
+  <span class="ver">v3.14.1 + вкладки (макет)</span>
+</div>
+
+<div class="body">
+  <!-- ЛЕВАЯ ПАНЕЛЬ: маршруты клиента, как в 3.14.1 -->
+  <div class="left">
+    <div class="hd">
+      Маршруты клиента
+      <button class="btn primary small" onclick="build()">Построить</button>
+    </div>
+    <div class="grid">
+      <table>
+        <thead><tr><th>№</th><th>Конечные</th><th>Метка 1</th><th>Метка 2</th></tr></thead>
+        <tbody id="routes"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ПРАВАЯ ЧАСТЬ: вкладки + отчёт -->
+  <div class="right">
+    <div class="tabsbar" id="tabs"></div>
+    <div class="report" id="report"></div>
+  </div>
+</div>
+
+<script>
+const ROUTES = [
+  ["№10", "ул. Челнокова — пл. Восставших", "279", "270"],
+  ["№16", "ул. Маринеско — пл. Нахимова", "302", "253"],
+  ["№83", "ул. Шевченко — пл. Восставших", "282", "270"],
+  ["№84", "ул. Шевченко — Радарная (Дергачи)", "282", "277"],
+  ["№2",  "п. Кальфа — ул. Рыбацкий причал", "265", "278"],
+  ["№22", "Херсонес — 5-й км", "298", "268"],
+  ["№65", "5-й км — Юхарина балка", "266", "246"],
+  ["№85", "5-й км — ул. Маринеско", "266", "302"],
+  ["№400","п. Кальфа — Аквапарк «Зурбаган»", "265", "297"]
+];
+
+const REPORTS = {
+  "2026-12-11": {
+    client: "ЗЕНИТ-АВТОТРАНС", total: [81, 52],
+    rows: [["№10","ул. Челнокова — пл. Восставших",4,67,100],["№16","ул. Маринеско — пл. Нахимова",6,85,120],
+           ["№83","ул. Шевченко — пл. Восставших",11,222,230],["№84","ул. Шевченко — Радарная (Дергачи)",4,35,60],
+           ["№2","п. Кальфа — ул. Рыбацкий причал",12,107,150],["№85","5-й км — ул. Маринеско",7,47,60]],
+    buses: [["А427ОА92",15,8,7,"07:13–21:39"],["Р825ОТ750",13,7,6,"06:57–18:28"],["А226РТ92",13,7,6,"07:42–19:24"]],
+    legs: [["№2","А427ОА92","Кальфа","Рыбацкий причал","07:13","07:48",35],
+           ["№2","А427ОА92","Рыбацкий причал","Кальфа","07:48","08:26",38]]
+  },
+  "2026-12-12": {
+    client: "ЗЕНИТ-АВТОТРАНС", total: [81, 51],
+    rows: [["№10","ул. Челнокова — пл. Восставших",4,61,100],["№16","ул. Маринеско — пл. Нахимова",5,74,120],
+           ["№83","ул. Шевченко — пл. Восставших",10,198,230],["№84","ул. Шевченко — Радарная (Дергачи)",3,29,60],
+           ["№2","п. Кальфа — ул. Рыбацкий причал",11,96,150],["№400","п. Кальфа — Аквапарк «Зурбаган»",8,77,110]],
+    buses: [["А761РН92",18,9,9,"07:03–20:15"],["А727РН92",17,9,8,"06:44–19:12"],["В380ЕН92",18,9,9,"07:22–20:39"]],
+    legs: [["№10","А761РН92","Челнокова","Восставших","07:03","07:40",37],
+           ["№10","А761РН92","Восставших","Челнокова","07:40","08:26",46]]
+  }
+};
+function rowsFor(d){ return REPORTS[d] || { client:"ЗЕНИТ-АВТОТРАНС", total:[81,48], rows:[
+  ["№10","ул. Челнокова — пл. Восставших",3,52,100],["№16","ул. Маринеско — пл. Нахимова",4,61,120],
+  ["№83","ул. Шевченко — пл. Восставших",9,184,230],["№2","п. Кальфа — ул. Рыбацкий причал",10,92,150]],
+  buses:[["А761РН92",14,7,7,"07:10–19:40"]], legs:[["№10","А761РН92","Челнокова","Восставших","07:10","07:46",36]] }; }
+
+let tabs = [], active = null, seq = 1;
+const fmt = d => { const p=String(d).split("-"); return p[2]+"."+p[1]+"."+p[0]; };
+
+document.getElementById("routes").innerHTML = ROUTES.map(r =>
+  `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td></tr>`).join("");
+
+function build() {
+  const d = document.getElementById("date").value;
+  const ex = tabs.find(t => t.date === d);
+  if (ex) { active = ex.id; render(); return; }
+  const t = { id: seq++, date: d };
+  tabs.push(t); active = t.id; render();
+}
+function closeTab(e, id) {
+  e.stopPropagation();
+  const i = tabs.findIndex(t => t.id === id);
+  tabs = tabs.filter(t => t.id !== id);
+  if (active === id) { const n = tabs[i] || tabs[i-1] || null; active = n ? n.id : null; }
+  render();
+}
+function render() {
+  const bar = document.getElementById("tabs");
+  bar.innerHTML = tabs.map(t =>
+    `<div class="tab ${t.id===active?'active':''}" onclick="active=${t.id};render()">
+       <span>Отчёт · ${fmt(t.date)}</span><span class="x" onclick="closeTab(event,${t.id})">✕</span></div>`).join("");
+
+  const box = document.getElementById("report");
+  if (!tabs.length) { box.innerHTML = '<div class="hint">Отчётов нет. Выберите дату и нажмите «Построить» в шапке «Маршруты клиента».</div>'; return; }
+
+  const t = tabs.find(x => x.id === active) || tabs[tabs.length-1];
+  const d = rowsFor(t.date);
+  const plate = (document.getElementById("plate").value || "").toUpperCase().replace(/\s+/g,"");
+  let rows = d.rows;
+  if (plate) rows = rows.filter(r => r[1].toUpperCase().indexOf(plate) >= 0 || true); // демо: фильтр по бортам ниже
+
+  let tB=0,tT=0,tP=0;
+  rows.forEach(r => { tB+=r[2]; tT+=r[3]; tP+=r[4]; });
+
+  let html = `<div class="info"><b>${d.client} · ${fmt(t.date)}</b> · Объектов: ${d.total[0]} · На маршруте: ${tB} · Не задействованы: ${d.total[0]-tB}</div>`;
+  html += `<table><thead><tr><th>Маршрут</th><th>Конечные</th><th>Бортов</th><th>Рейсов</th><th>План</th><th>Отклонение</th><th>Выполнение, %</th></tr></thead><tbody>`;
+  rows.forEach(r => {
+    const diff = r[3]-r[4], pct = Math.round(r[3]*1000/r[4])/10;
+    html += `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="num">${r[2]}</td><td class="num">${r[3]}</td><td class="num">${r[4]}</td>
+             <td class="num ${diff>=0?'pos':'neg'}">${diff>0?'+':''}${diff}</td>
+             <td class="num ${pct>=100?'pos':'neg'}">${pct} %</td></tr>`;
+  });
+  html += `<tr class="total"><td>ИТОГО</td><td></td><td class="num">${tB}</td><td class="num">${tT}</td><td class="num">${tP}</td><td></td>
+           <td class="num">${tP?Math.round(tT*1000/tP)/10:0} %</td></tr></tbody></table>`;
+
+  html += `<div class="split">
+    <div class="pane"><div class="pane-hd">Автобусы · ${rows[0][0]}</div><div class="pane-bd">
+      <table><thead><tr><th>Гос. номер</th><th>Рейсов</th><th>К1 → К2</th><th>К2 → К1</th><th>Период</th></tr></thead><tbody>`;
+  d.buses.forEach(b => { html += `<tr><td><a href="#">${b[0]}</a></td><td class="num">${b[1]}</td><td class="num">${b[2]}</td><td class="num">${b[3]}</td><td>${b[4]}</td></tr>`; });
+  html += `</tbody></table></div></div>
+    <div class="pane"><div class="pane-hd">Рейсы · ${d.buses[0][0]} · ${rows[0][0]}</div><div class="pane-bd">
+      <table><thead><tr><th>Маршрут</th><th>Гос. номер</th><th>Откуда</th><th>Куда</th><th>Отправление</th><th>Прибытие</th><th>В пути, мин</th></tr></thead><tbody>`;
+  d.legs.forEach(l => { html += `<tr><td>${l[0]}</td><td>${l[1]}</td><td>${l[2]}</td><td>${l[3]}</td><td class="num">${l[4]}</td><td class="num">${l[5]}</td><td class="num">${l[6]}</td></tr>`; });
+  html += `</tbody></table></div></div></div>`;
+  box.innerHTML = html;
+}
+document.getElementById("plate").addEventListener("input", render);
+build();
+</script>
+</body>
+</html>
