@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.3',
+    version: '3.16.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1206,6 +1206,28 @@ Ext.define('Store.passenger_transit.Module', {
         return null;
     },
 
+    // проверяем, есть ли у объекта датчик IButton (иначе историю не тянем)
+    hasIButtonSensor: function (veh, cb) {
+        Ext.Ajax.request({
+            url: '/ax/sensors/sensors.php',
+            method: 'POST',
+            timeout: 30000,
+            params: { agent_id: veh.id },
+            success: function (resp) {
+                var list = null;
+                try { list = Ext.decode(resp.responseText); } catch (e) { list = null; }
+                var ok = false;
+                Ext.each(Ext.isArray(list) ? list : [], function (s) {
+                    var blob = String((s.sensorfieldname || '') + ' ' + (s.info || '') + ' ' +
+                                      (s.sensorinterpret || '') + ' ' + (s.sensordefaultdesc || '')).toLowerCase();
+                    if (blob.indexOf('ibutton') >= 0) { ok = true; return false; }
+                });
+                cb(ok);
+            },
+            failure: function () { cb(false); }
+        });
+    },
+
     fetchVisits: function (veh, start, stop, cb) {
         Ext.Ajax.request({
             url: '/ax/sensors/sensors.php',
@@ -1298,6 +1320,28 @@ Ext.define('Store.passenger_transit.Module', {
         me.loadVehicles(function (vehs) {
             if (!vehs.length) { me.showTestResult(l('ошибка'), 'нет объектов'); return; }
             var idx = 0, done = 0, failed = 0, multiCount = 0;
+
+            // оставляем только объекты с датчиком IButton
+            var tagged = [], checkIdx = 0;
+            if (me.page) me.page.setLoading(l('Проверка датчиков…'));
+            function checkNext() {
+                if (checkIdx >= vehs.length) { startCalc(tagged); return; }
+                var v = vehs[checkIdx++];
+                me.hasIButtonSensor(v, function (ok) {
+                    if (ok) tagged.push(v);
+                    if (checkIdx % 10 === 0 && me.page) {
+                        me.page.setLoading(l('Проверка датчиков: ') + checkIdx + ' / ' + vehs.length);
+                    }
+                    checkNext();
+                });
+            }
+
+            function startCalc(list) {
+                vehs = list;
+                if (!vehs.length) { finish(); return; }
+                if (me.page) me.page.setLoading(l('Расчёт отчёта…'));
+                next();
+            }
             me._cancelLive = false;
 
             function finish() {
@@ -1413,7 +1457,7 @@ Ext.define('Store.passenger_transit.Module', {
                     setTimeout(next, 120);
                 });
             }
-            next();
+            checkNext();
         });
     },
 
