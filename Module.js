@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.3',
+    version: '3.17.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1297,7 +1297,8 @@ Ext.define('Store.passenger_transit.Module', {
 
         me.loadVehicles(function (vehs) {
             if (!vehs.length) { me.showTestResult(l('ошибка'), 'нет объектов'); return; }
-            var idx = 0, done = 0, failed = 0, multiCount = 0;
+            var started = 0, processed = 0, done = 0, failed = 0, multiCount = 0;
+            var PARALLEL = 4;
             me._cancelLive = false;
 
             function finish() {
@@ -1347,15 +1348,9 @@ Ext.define('Store.passenger_transit.Module', {
                 if (me.plateFilter && String(me.plateFilter.getValue() || '').trim()) me.applyFilter();
             }
 
-            function next() {
-                if (me._cancelLive) return;
-                if (idx >= vehs.length) { finish(); return; }
-                var veh = vehs[idx++];
-                if (idx % 5 === 0 && me.page) {
-                    me.page.setLoading(l('Расчёт: ') + idx + ' / ' + vehs.length + ' · ' + veh.name);
-                }
+            function runOne(veh, cb) {
                 me.fetchVisits(veh, start, stop, function (visits) {
-                    if (!visits || !visits.length) { failed++; next(); return; }
+                    if (!visits || !visits.length) { failed++; cb(); return; }
                     // смены маршрутов: каждый рейс относится к своему маршруту,
                     // при перекрытии выигрывает маршрут с промежуточными метками
                     var cand = [];
@@ -1410,10 +1405,26 @@ Ext.define('Store.passenger_transit.Module', {
                             });
                         }
                     }
-                    setTimeout(next, 120);
+                    cb();
                 });
             }
-            next();
+
+            function launch() {
+                if (me._cancelLive) return;
+                while (started < vehs.length && (started - processed) < PARALLEL) {
+                    (function (veh) {
+                        runOne(veh, function () {
+                            processed++;
+                            if (processed % 5 === 0 && me.page) {
+                                me.page.setLoading(l('Расчёт: ') + processed + ' / ' + vehs.length);
+                            }
+                            if (processed >= vehs.length) finish();
+                            else launch();
+                        });
+                    })(vehs[started++]);
+                }
+            }
+            launch();
         });
     },
 
