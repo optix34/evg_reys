@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.18.2',
+    version: '3.18.3',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1866,11 +1866,7 @@ Ext.define('Store.passenger_transit.Module', {
                     renderer: function (v) { return me.tagCell(v); }
                 }
             ],
-            listeners: {
-                selectionchange: function (sel, recs) {
-                    if (recs.length) me.selectRoute(recs[0].get('route'));
-                }
-            }
+            disableSelection: true
         });
 
         me.summaryGrid = Ext.create('Ext.grid.Panel', {
@@ -2121,7 +2117,7 @@ Ext.define('Store.passenger_transit.Module', {
         });
         var win = Ext.create('Ext.window.Window', {
             title: l('Не задействованы') + ' (' + rows.length + ')',
-            width: 460, height: 460, modal: false, layout: 'fit', cls: 'pt3-unused-window',
+            width: 460, height: 460, modal: true, layout: 'fit', cls: 'pt3-unused-window',
             items: [{
                 xtype: 'grid', store: store, border: false,
                 columns: [
