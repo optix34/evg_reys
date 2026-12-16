@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.18.1',
+    version: '3.18.2',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -849,6 +849,8 @@ Ext.define('Store.passenger_transit.Module', {
         me.accountId = String(id);
         if (changed) me.resetTabs();
         me.clientName = (me.CLIENTS[me.accountId] || {}).name || (l('Договор') + ' ' + id);
+        me.equipment = null;
+        me.loadEquipment();
         me.updateStatus();
         me.renderRoutesBase();
         if (me.pageVisible()) me.clearReport();
@@ -1764,8 +1766,7 @@ Ext.define('Store.passenger_transit.Module', {
         var html = Ext.String.htmlEncode(String(tag == null ? '' : tag));
         if (!me.tagSeen) return html;          // отчёт ещё не строился — без значков
         var seen = me.tagSeen[String(tag)];
-        var end = me.tagPeriodEnd || Math.floor(Date.now() / 1000);
-        if (!seen || (end - seen) > 4 * 3600) {
+        if (!seen) {
             html += ' <span class="pt3-tag-warn" data-qtip="' + l('не работает') + '">' +
                 '<i class="fa fa-exclamation-triangle"></i></span>';
         }
@@ -1779,16 +1780,17 @@ Ext.define('Store.passenger_transit.Module', {
     },
 
     // загрузка справочника оборудования (обновляется скриптом)
-    loadEquipment: function () {
+    loadEquipment: function (cb) {
         var me = this;
-        if (!me.accountId) return;
+        if (!me.accountId) { if (cb) cb(); return; }
         Ext.Ajax.request({
             url: me.BASE + 'data/equipment_' + me.accountId + '.json',
             timeout: 30000,
             success: function (resp) {
                 try { me.equipment = Ext.decode(resp.responseText); } catch (e) { me.equipment = null; }
+                if (cb) cb();
             },
-            failure: function () { me.equipment = null; }
+            failure: function () { me.equipment = null; if (cb) cb(); }
         });
     },
 
@@ -2096,6 +2098,10 @@ Ext.define('Store.passenger_transit.Module', {
         var me = this;
         var rep = me.viewReport || me.report;
         if (!rep) return;
+        if (!me.equipment) {
+            me.loadEquipment(function () { me.showUnused(); });
+            return;
+        }
         var unused = rep.unused || [];
         var eq = me.equipment || {};
         var rows = [];
