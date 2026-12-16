@@ -2651,3 +2651,29 @@
     background: #ffffff;
     color: #14213d;
 }
+
+/* Предупреждение о метке и ссылка «Не задействованы» */
+.pt3-tag-warn {
+    color: #dc2626;
+    cursor: help;
+    margin-left: 3px;
+}
+
+.pt3-tag-warn i {
+    font-size: 12px;
+}
+
+.pt3-unused-link {
+    color: #1d4ed8;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.pt3-unused-link:hover {
+    color: #1e40af;
+}
+
+.pt3-unused-window .x-grid-cell {
+    font-size: 12px;
+}

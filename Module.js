@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.15.3',
+    version: '3.18.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -954,7 +954,10 @@ Ext.define('Store.passenger_transit.Module', {
         if (tab.filter !== undefined && me.plateFilter) me.plateFilter.setValue(tab.filter || '');
         if (tab.report) {
             me.report = tab.report;
+            me.tagSeen = tab.report.tagSeen || null;
+            me.tagPeriodEnd = tab.report.periodEnd || null;
             me.renderData(tab.view || tab.report);
+            me.refreshTagWarnings();
         } else {
             me.clearReport();
         }
@@ -1276,6 +1279,8 @@ Ext.define('Store.passenger_transit.Module', {
         var tab = me.createTab(date);
         if (!tab) return;
         me.clearReport();
+        var tagSeen = {};
+        var failedList = [];
         var p = String(date).split('-');
         var start = Math.floor(new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10), 0, 0, 0).getTime() / 1000);
         var stop = start + 86359;
@@ -1323,6 +1328,7 @@ Ext.define('Store.passenger_transit.Module', {
                 me.report = {
                     client: conf.name, date: date, vehicles_total: vehs.length,
                     vehicles_with_reads: done, vehicles_no_reader: failed,
+                    unused: failedList, tagSeen: tagSeen, periodEnd: stop,
                     routes: rows.map(function (row) {
                         var src = null;
                         routes.forEach(function (r) { if (r.def.n === row.route) src = r; });
@@ -1343,6 +1349,9 @@ Ext.define('Store.passenger_transit.Module', {
                 };
                 var doneTab = me.currentTab();
                 if (doneTab) doneTab.report = me.report;
+                me.tagSeen = tagSeen;
+                me.tagPeriodEnd = stop;
+                me.refreshTagWarnings();
                 me.renderReport();
                 if (me.plateFilter && String(me.plateFilter.getValue() || '').trim()) me.applyFilter();
             }
@@ -1739,6 +1748,39 @@ Ext.define('Store.passenger_transit.Module', {
         me.routesStore.loadData(rows);
     },
 
+    // ячейка метки: если метка молчит дольше 4 часов — красный треугольник
+    tagCell: function (tag) {
+        var me = this;
+        var html = Ext.String.htmlEncode(String(tag == null ? '' : tag));
+        var seen = me.tagSeen && me.tagSeen[String(tag)];
+        var end = me.tagPeriodEnd || Math.floor(Date.now() / 1000);
+        if (!seen || (end - seen) > 4 * 3600) {
+            html += ' <span class="pt3-tag-warn" data-qtip="' + l('не работает') + '">' +
+                '<i class="fa fa-exclamation-triangle"></i></span>';
+        }
+        return html;
+    },
+
+    // перерисовать метки в таблице маршрутов
+    refreshTagWarnings: function () {
+        var me = this;
+        if (me.routesGrid) me.routesGrid.getView().refresh();
+    },
+
+    // загрузка справочника оборудования (обновляется скриптом)
+    loadEquipment: function () {
+        var me = this;
+        if (!me.accountId) return;
+        Ext.Ajax.request({
+            url: me.BASE + 'data/equipment_' + me.accountId + '.json',
+            timeout: 30000,
+            success: function (resp) {
+                try { me.equipment = Ext.decode(resp.responseText); } catch (e) { me.equipment = null; }
+            },
+            failure: function () { me.equipment = null; }
+        });
+    },
+
     ensurePage: function () {
         var me = this;
         if (me.page) return;
@@ -1802,8 +1844,14 @@ Ext.define('Store.passenger_transit.Module', {
                 { text: l('№'), dataIndex: 'route', width: 55 },
                 { text: l('Конечные'), dataIndex: 'terminals', flex: 1,
                   renderer: function (v) { return Ext.String.htmlEncode(v); } },
-                { text: l('Метка 1'), dataIndex: 'tag1', width: 70, align: 'center' },
-                { text: l('Метка 2'), dataIndex: 'tag2', width: 70, align: 'center' }
+                {
+                    text: l('Метка 1'), dataIndex: 'tag1', width: 85, align: 'center',
+                    renderer: function (v) { return me.tagCell(v); }
+                },
+                {
+                    text: l('Метка 2'), dataIndex: 'tag2', width: 85, align: 'center',
+                    renderer: function (v) { return me.tagCell(v); }
+                }
             ],
             listeners: {
                 selectionchange: function (sel, recs) {
@@ -2018,6 +2066,56 @@ Ext.define('Store.passenger_transit.Module', {
         });
     },
 
+    bindUnusedClick: function () {
+        var me = this;
+        if (!me.reportInfo) return;
+        var el = me.reportInfo.getEl();
+        if (!el || me._unusedBound) return;
+        me._unusedBound = true;
+        el.on('click', function (e, target) {
+            var cur = target;
+            while (cur && cur !== el.dom && !(cur.getAttribute && cur.getAttribute('data-unused'))) cur = cur.parentNode;
+            if (cur && cur !== el.dom) me.showUnused();
+        });
+    },
+
+    // список машин, которые не поехали по маршрутам (нет считываний)
+    showUnused: function () {
+        var me = this;
+        var rep = me.viewReport || me.report;
+        if (!rep) return;
+        var unused = rep.unused || [];
+        var eq = me.equipment || {};
+        var rows = [];
+        Ext.each(unused, function (v) {
+            var info = eq[String(v.id)] || {};
+            var cfg = String(info.config || '').trim();
+            var label = cfg || '—';
+            if (!cfg || cfg.toUpperCase().indexOf('M25') < 0) label += ' (' + l('без считывателя') + ')';
+            rows.push({ plate: v.plate, equip: label });
+        });
+        if (!rows.length) {
+            Ext.Msg.alert(l('Не задействованы'), l('Все объекты участвовали в расчёте'));
+            return;
+        }
+        var store = Ext.create('Ext.data.Store', {
+            fields: ['plate', 'equip'], data: rows
+        });
+        var win = Ext.create('Ext.window.Window', {
+            title: l('Не задействованы') + ' (' + rows.length + ')',
+            width: 460, height: 460, modal: false, layout: 'fit', cls: 'pt3-unused-window',
+            items: [{
+                xtype: 'grid', store: store, border: false,
+                columns: [
+                    { text: l('Гос. номер'), dataIndex: 'plate', flex: 1 },
+                    { text: l('Оборудование'), dataIndex: 'equip', flex: 1 }
+                ]
+            }],
+            buttons: [{ text: l('Закрыть'), handler: function () { win.close(); } }]
+        });
+        win.show();
+    },
+
     renderData: function (rep) {
         var me = this;
         me.viewReport = rep;
@@ -2050,8 +2148,10 @@ Ext.define('Store.passenger_transit.Module', {
         me.reportInfo.update('<div class="pt3-status-inner">' +
             l('Объектов') + ': ' + (rep.vehicles_total || 0) +
             ' · ' + l('На маршруте') + ': ' + (rep.vehicles_with_reads || 0) +
-            ' · ' + l('Не задействованы') + ': ' + (rep.vehicles_no_reader || 0) +
+            ' · <span class="pt3-unused-link" data-unused="1">' +
+            l('Не задействованы') + ': ' + (rep.vehicles_no_reader || 0) + '</span>' +
             '</div>');
+        me.bindUnusedClick();
 
         if (rows.length) {
             me.summaryGrid.getSelectionModel().select(0);
