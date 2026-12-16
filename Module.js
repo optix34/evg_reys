@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.18.0',
+    version: '3.18.1',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1364,7 +1364,15 @@ Ext.define('Store.passenger_transit.Module', {
                     me.page.setLoading(l('Расчёт: ') + idx + ' / ' + vehs.length + ' · ' + veh.name);
                 }
                 me.fetchVisits(veh, start, stop, function (visits) {
-                    if (!visits || !visits.length) { failed++; next(); return; }
+                    if (!visits || !visits.length) {
+                        failed++;
+                        failedList.push({ id: veh.id, plate: veh.name });
+                        next();
+                        return;
+                    }
+                    Ext.each(visits, function (v) {
+                        if (!tagSeen[v.tag] || v.ts > tagSeen[v.tag]) tagSeen[v.tag] = v.ts;
+                    });
                     // смены маршрутов: каждый рейс относится к своему маршруту,
                     // при перекрытии выигрывает маршрут с промежуточными метками
                     var cand = [];
@@ -1726,6 +1734,8 @@ Ext.define('Store.passenger_transit.Module', {
         me.detailStore.loadData([]);
         me.legsStore.loadData([]);
         me.report = null;
+        me.tagSeen = null;
+        me.tagPeriodEnd = null;
         me.selectedRoute = null;
         me.reportInfo.update('');
         me.detailGrid.setTitle(l('Автобусы'));
@@ -1752,7 +1762,8 @@ Ext.define('Store.passenger_transit.Module', {
     tagCell: function (tag) {
         var me = this;
         var html = Ext.String.htmlEncode(String(tag == null ? '' : tag));
-        var seen = me.tagSeen && me.tagSeen[String(tag)];
+        if (!me.tagSeen) return html;          // отчёт ещё не строился — без значков
+        var seen = me.tagSeen[String(tag)];
         var end = me.tagPeriodEnd || Math.floor(Date.now() / 1000);
         if (!seen || (end - seen) > 4 * 3600) {
             html += ' <span class="pt3-tag-warn" data-qtip="' + l('не работает') + '">' +
@@ -2062,7 +2073,8 @@ Ext.define('Store.passenger_transit.Module', {
             client: me.report.client, date: me.report.date, routes: routes,
             vehicles_total: me.report.vehicles_total,
             vehicles_with_reads: me.report.vehicles_with_reads,
-            vehicles_no_reader: me.report.vehicles_no_reader
+            vehicles_no_reader: me.report.vehicles_no_reader,
+            unused: me.report.unused, tagSeen: me.report.tagSeen, periodEnd: me.report.periodEnd
         });
     },
 
