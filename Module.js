@@ -4,7 +4,7 @@
 
 Ext.define('Store.passenger_transit.Module', {
     extend: 'Ext.Component',
-    version: '3.18.3',
+    version: '3.19.0',
 
     BASE: 'https://optix34.github.io/evg_reys/',
 
@@ -1245,13 +1245,23 @@ Ext.define('Store.passenger_transit.Module', {
         Ext.each(visits, function (v) {
             var side = (v.tag === a) ? 'A' : (v.tag === b ? 'B' : null);
             if (!side) return;
-            if (!events.length || events[events.length - 1].side !== side) events.push({ side: side, ts: v.ts });
+            if (!events.length || events[events.length - 1].side !== side) {
+                events.push({ side: side, ts: v.ts, last: v.ts });
+            } else {
+                events[events.length - 1].last = v.ts;   // последнее считывание на конечной
+            }
         });
         var a2b = 0, b2a = 0, legs = [];
         for (var i = 1; i < events.length; i++) {
-            if (events[i].ts - events[i - 1].ts > 7200) continue;   // > 2 ч — артефакт
+            var dep = events[i - 1].ts, arr = events[i].ts;
+            if (arr - dep > 7200) {
+                // мягкий вариант: машина могла стоять на конечной — отбытие по последнему считыванию
+                var alt = events[i - 1].last;
+                if (alt > dep && arr - alt > 0 && arr - alt <= 7200) dep = alt;
+            }
+            if (arr - dep > 7200 || arr <= dep) continue;
             if (events[i - 1].side === 'A') a2b++; else b2a++;
-            legs.push([events[i - 1].side, events[i - 1].ts, events[i].ts]);
+            legs.push([events[i - 1].side, dep, arr]);
         }
         return { trips: legs.length, a2b: a2b, b2a: b2a, legs: legs,
                  first: legs.length ? legs[0][1] : 0, last: legs.length ? legs[legs.length - 1][2] : 0 };
