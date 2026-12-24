@@ -2698,7 +2698,7 @@
 
 .pt3-stops-table td {
     padding: 4px 10px 4px 4px;
-    border-bottom: 1px solid #e3eaf4;
+    border: none;
     font-size: 12.5px;
 }
 
