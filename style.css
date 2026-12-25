@@ -2681,7 +2681,7 @@
 /* Раскрытие рейса: промежуточные остановки по направлению */
 .pt3-stops-wrap {
     padding: 8px 10px 6px 46px;
-    background: transparent;
+    background: #f8fbff;
 }
 
 .pt3-stops-head {
@@ -2693,7 +2693,7 @@
 
 .pt3-stops-table {
     border-collapse: collapse;
-    background: transparent;
+    background: #fff;
 }
 
 .pt3-stops-table td {
@@ -2739,32 +2739,4 @@
     padding: 8px 10px 8px 46px;
     color: #94a3b8;
     font-size: 12.5px;
-}
-
-
-/* Выбор остановки: без заливки всего блока, подсветка выбранной строки */
-.pt3-stops-table tr.pt3-stop-row {
-    cursor: pointer;
-}
-
-.pt3-stops-table tr.pt3-stop-row:hover td {
-    background: #f2f8ff;
-}
-
-.pt3-stops-table tr.pt3-stop-sel td {
-    background: #e8f2fd;
-}
-
-.pt3-stops-table tr.pt3-stop-sel td.pt3-stop-mark {
-    box-shadow: inset 3px 0 0 #1673c1;
-}
-
-.pt3-stops-table tr.pt3-stop-sel td.pt3-stop-time {
-    font-weight: 700;
-    color: #0b4f8a;
-}
-
-.pt3-stops-table tr.pt3-stop-sel td.pt3-stop-name {
-    font-weight: 600;
-    color: #0b3f6e;
 }
